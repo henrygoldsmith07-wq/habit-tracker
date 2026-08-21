@@ -10,10 +10,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient, isSupabaseConfigured } from "./supabaseClient";
-import { todayISO } from "./date";
+import { msUntilNextLocalMidnight, todayISO } from "./date";
 import { bestStreak, completionRate, currentStreak, weekCounts } from "./streaks";
-import { buildLocalMirror, clearLocalMirror, readPulseOptIn, writeLocalMirror, writePulseOptIn } from "./mirror";
-import { dequeue, enqueue, MAX_WRITE_ATTEMPTS, readQueue, writeQueue } from "./storage";
+import {
+  buildLocalMirror,
+  clearLocalFootprint,
+  clearLocalMirror,
+  readPulseOptIn,
+  writeLocalMirror,
+  writePulseOptIn,
+} from "./mirror";
+import { dropQueuedForCheckin, dropQueuedForHabit, enqueue, readQueue } from "./storage";
+import { runSyncQueue, type SyncAdapter } from "./sync";
 import { buildExport, parseImportJSON } from "./exportImport";
 import type { DbCheckin, DbHabit } from "./types";
 
@@ -62,14 +70,44 @@ function isOnline(): boolean {
   }
 }
 
+/**
+ * PostgREST errors that will fail identically on every retry — constraint
+ * violations (23xxx), permission denied (42501), request not acceptable (40x).
+ * Anything else (network, timeout, 5xx) is worth queueing.
+ */
+function isPermanentDbError(error: { code?: string | null; message?: string }): boolean {
+  const code = error.code ?? "";
+  if (/^(23|42)/.test(code) || code === "42501" || code === "PGRST301") return true;
+  const status = Number(/(?:^|\s)(\d{3})(?:\s|$)/.exec(error.message ?? "")?.[1] ?? 0);
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 export function useHabitData() {
   const [habits, setHabits] = useState<DbHabit[] | null>(null);
   const [checkinRows, setCheckinRows] = useState<DbCheckin[]>([]);
   const [checkins, setCheckins] = useState<Map<string, Set<string>>>(new Map());
   const [error, setError] = useState<string | null>(null);
+  /** Expected situations (offline queueing) — information, not failure. */
+  const [notice, setNotice] = useState<string | null>(null);
+  // The local calendar day as *state*: a tab left open across midnight must
+  // roll over instead of showing yesterday's streaks forever.
+  const [today, setToday] = useState<string>(() => todayISO());
   const [pulseOptIn, setPulseOptInState] = useState<boolean>(() => readPulseOptIn());
   const [isOffline, setIsOffline] = useState<boolean>(() => !isOnline());
   const [queueSize, setQueueSize] = useState<number>(() => readQueue().length);
+
+  // Roll "today" over at local midnight (and re-arm for the next midnight).
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      timer = setTimeout(() => {
+        setToday(todayISO());
+        arm();
+      }, Math.max(1_000, msUntilNextLocalMidnight(new Date())));
+    };
+    arm();
+    return () => clearTimeout(timer);
+  }, []);
 
   // Monotonic sequence so a slow earlier fetch can never overwrite the
   // results of a newer one (rapid refresh/toggle races).
@@ -117,56 +155,38 @@ export function useHabitData() {
     const client = getSupabase();
     if (!client) return;
     if (!isOnline()) return;
-    let dropped = 0;
-    for (const item of readQueue()) {
-      try {
-        if (item.kind === "upsert_checkin") {
-          const p = item.payload as { habit_id: string; day: string; completed: boolean };
-          const { error } = await client
-            .from("checkins")
-            .upsert({ habit_id: p.habit_id, day: p.day, completed: p.completed }, { onConflict: "habit_id,day" });
-          if (error) throw error;
-        } else if (item.kind === "delete_checkin") {
-          const p = item.payload as { habit_id: string; day: string };
-          const { error } = await client.from("checkins").delete().eq("habit_id", p.habit_id).eq("day", p.day);
-          if (error) throw error;
-        } else if (item.kind === "insert_habit") {
-          const p = item.payload as { name: string; target_per_week: number; colour: string; sort_order: number };
-          const { error } = await client.from("habits").insert(p);
-          if (error) throw error;
-        } else if (item.kind === "update_habit") {
-          const p = item.payload as { id: string; name: string; target_per_week: number; colour: string };
-          const { error } = await client.from("habits").update({ name: p.name, target_per_week: p.target_per_week, colour: p.colour }).eq("id", p.id);
-          if (error) throw error;
-        } else if (item.kind === "archive_habit") {
-          const p = item.payload as { id: string; archived: boolean };
-          const { error } = await client.from("habits").update({ archived: p.archived }).eq("id", p.id);
-          if (error) throw error;
-        } else if (item.kind === "delete_habit") {
-          const p = item.payload as { id: string };
-          const { error } = await client.from("habits").delete().eq("id", p.id);
-          if (error) throw error;
-        }
-        dequeue(item.id);
-      } catch {
-        // Keep the item for retry unless it has exhausted its attempts —
-        // a permanently failing write must not block everything after it.
-        const q = readQueue();
-        const idx = q.findIndex((x) => x.id === item.id);
-        if (idx !== -1) {
-          if (q[idx].attempts + 1 >= MAX_WRITE_ATTEMPTS) {
-            writeQueue(q.filter((x) => x.id !== item.id));
-            dropped += 1;
-          } else {
-            q[idx].attempts += 1;
-            writeQueue(q);
-            // Stop on first retryable failure to preserve order.
-            break;
-          }
-        }
-      }
+    const adapter: SyncAdapter = {
+      async upsertCheckin(p) {
+        const { error } = await client
+          .from("checkins")
+          .upsert({ habit_id: p.habit_id, day: p.day, completed: p.completed }, { onConflict: "habit_id,day" });
+        return error ? { message: error.message } : null;
+      },
+      async deleteCheckin(p) {
+        const { error } = await client.from("checkins").delete().eq("habit_id", p.habit_id).eq("day", p.day);
+        return error ? { message: error.message } : null;
+      },
+      async insertHabit(p) {
+        const { error } = await client.from("habits").insert(p);
+        return error ? { message: error.message } : null;
+      },
+      async updateHabit(p) {
+        const { error } = await client.from("habits").update({ name: p.name, target_per_week: p.target_per_week, colour: p.colour }).eq("id", p.id);
+        return error ? { message: error.message } : null;
+      },
+      async archiveHabit(p) {
+        const { error } = await client.from("habits").update({ archived: p.archived }).eq("id", p.id);
+        return error ? { message: error.message } : null;
+      },
+      async deleteHabit(p) {
+        const { error } = await client.from("habits").delete().eq("id", p.id);
+        return error ? { message: error.message } : null;
+      },
+    };
+    const run = await runSyncQueue(adapter);
+    if (run.dropped.length > 0) {
+      setError(`${run.dropped.length} queued change${run.dropped.length === 1 ? "" : "s"} failed repeatedly and was discarded.`);
     }
-    if (dropped > 0) setError(`${dropped} queued change${dropped === 1 ? "" : "s"} failed repeatedly and was discarded.`);
     setQueueSize(readQueue().length);
     await refresh();
   }, [refresh]);
@@ -199,11 +219,34 @@ export function useHabitData() {
     void refresh();
   }, [refresh]);
 
+  // React to sign-in/out instead of relying on full page reloads: the auth
+  // gate and this hook both re-derive from the session event. Signing out
+  // also wipes every local trace (mirror, consent flag, queue, cache) so a
+  // shared browser holds nothing attributable to the previous account.
+  useEffect(() => {
+    const client = getSupabase();
+    if (!client) return;
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((event) => {
+      // Note: sign-up with an immediate session surfaces as SIGNED_IN —
+      // there is no SIGNED_UP event in supabase-js.
+      if (event === "SIGNED_OUT") {
+        clearLocalFootprint();
+        setPulseOptInState(false);
+        void refresh();
+      } else if (event === "SIGNED_IN") {
+        void refresh();
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [refresh]);
+
   useEffect(() => {
     if (habits === null) return;
-    if (readPulseOptIn()) writeLocalMirror(buildLocalMirror(habits, checkinRows, todayISO()));
+    if (readPulseOptIn()) writeLocalMirror(buildLocalMirror(habits, checkinRows, today));
     else clearLocalMirror();
-  }, [habits, checkinRows, pulseOptIn]);
+  }, [habits, checkinRows, pulseOptIn, today]);
 
   const setPulseOptIn = useCallback((enabled: boolean) => {
     writePulseOptIn(enabled);
@@ -234,7 +277,7 @@ export function useHabitData() {
       if (!isOnline()) {
         enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload: { habit_id: habitId, day, completed } });
         setQueueSize(readQueue().length);
-        setError("Offline — change queued and will sync when reconnected.");
+        setNotice("Offline — change queued and will sync when reconnected.");
         return;
       }
 
@@ -247,6 +290,10 @@ export function useHabitData() {
           setError(error.message);
           await refresh();
         } else {
+          // Direct write supersedes stale offline edits of the same day.
+          dropQueuedForCheckin(habitId, day);
+          setQueueSize(readQueue().length);
+          setNotice(null);
           setError(null);
         }
       } else {
@@ -257,6 +304,10 @@ export function useHabitData() {
           setError(error.message);
           await refresh();
         } else {
+          // This direct write supersedes any stale offline edit of the same
+          // day; purging keeps replay from overwriting the newer decision.
+          dropQueuedForCheckin(habitId, day);
+          setQueueSize(readQueue().length);
           setError(null);
         }
       }
@@ -276,7 +327,7 @@ export function useHabitData() {
       if (!isOnline()) {
         enqueue({ kind: "insert_habit", payload: { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 } });
         setQueueSize(readQueue().length);
-        setError("Offline — habit queued and will sync when reconnected.");
+        setNotice("Offline — habit queued and will sync when reconnected.");
         // Optimistic placeholder
         const temp: DbHabit = {
           id: `temp-${Date.now()}`,
@@ -297,8 +348,9 @@ export function useHabitData() {
         .select()
         .single();
       if (error) {
-        // Queue for later retry if it looks like a network error
-        if (error.message.toLowerCase().includes("network") || error.message.toLowerCase().includes("fetch")) {
+        // Queue for retry unless the database rejected the row itself
+        // (constraint/RLS violations will fail identically forever).
+        if (!isPermanentDbError(error)) {
           enqueue({ kind: "insert_habit", payload: { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 } });
           setQueueSize(readQueue().length);
         }
@@ -323,7 +375,7 @@ export function useHabitData() {
       enqueue({ kind: "update_habit", payload: { id, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } });
       setQueueSize(readQueue().length);
       setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } : h)));
-      setError("Offline — update queued.");
+      setNotice("Offline — update queued.");
       return;
     }
     const { data, error } = await client.from("habits").update({ name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour }).eq("id", id).select().single();
@@ -331,6 +383,9 @@ export function useHabitData() {
       setError(error.message);
       return;
     }
+    // This rename supersedes any queued offline renames of the same habit.
+    dropQueuedForHabit(id, ["update_habit"]);
+    setQueueSize(readQueue().length);
     setHabits((current) => (current ?? []).map((habit) => (habit.id === id ? (data as DbHabit) : habit)));
     setError(null);
   }, []);
@@ -344,7 +399,7 @@ export function useHabitData() {
       enqueue({ kind: "archive_habit", payload: { id, archived } });
       setQueueSize(readQueue().length);
       setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, archived } : h)));
-      setError("Offline — archive queued.");
+      setNotice("Offline — archive queued.");
       return;
     }
     const { error } = await client.from("habits").update({ archived }).eq("id", id);
@@ -352,6 +407,9 @@ export function useHabitData() {
       setError(error.message);
       return;
     }
+    // This archive state supersedes queued offline archives of the habit.
+    dropQueuedForHabit(id, ["archive_habit"]);
+    setQueueSize(readQueue().length);
     setHabits((current) => (current ?? []).map((habit) => (habit.id === id ? { ...habit, archived } : habit)));
     setError(null);
   }, []);
@@ -374,7 +432,7 @@ export function useHabitData() {
     if (!isOnline()) {
       enqueue({ kind: "delete_habit", payload: { id } });
       setQueueSize(readQueue().length);
-      setError("Offline — delete queued.");
+      setNotice("Offline — delete queued.");
       return;
     }
     const { error } = await client.from("habits").delete().eq("id", id);
@@ -386,6 +444,11 @@ export function useHabitData() {
       setError(error.message);
       return;
     }
+    // The habit is gone: purge every queued write about it. Replaying a
+    // queued insert would resurrect a ghost habit; replaying its check-ins
+    // would fail on the vanished foreign key forever.
+    dropQueuedForHabit(id);
+    setQueueSize(readQueue().length);
     setError(null);
   }, [habits, checkinRows, checkins]);
 
@@ -405,6 +468,11 @@ export function useHabitData() {
       }
       const client = getSupabase();
       if (!client) return { ok: false as const, error: "Supabase not configured" };
+      if (!isOnline()) {
+        // Import is a batch of upserts; half-applying it offline would leave
+        // the account in a state the user cannot see or verify.
+        return { ok: false as const, error: "Import needs a connection — go online and try again." };
+      }
       const { data: userData } = await client.auth.getUser();
       if (!userData.user) return { ok: false as const, error: "Not authenticated" };
 
@@ -445,10 +513,10 @@ export function useHabitData() {
   );
 
   const views: HabitView[] = useMemo(() => {
-    const today = todayISO();
     return (habits ?? []).map((habit) => {
       const completedDays = checkins.get(habit.id) ?? new Set<string>();
-      const weekCount = weekCounts([...completedDays], today, 1)[0]?.count ?? 0;
+      const done = [...completedDays];
+      const weekCount = weekCounts(done, today, 1)[0]?.count ?? 0;
       return {
         id: habit.id,
         name: habit.name,
@@ -459,14 +527,14 @@ export function useHabitData() {
         createdAt: habit.created_at,
         completedDays,
         doneToday: completedDays.has(today),
-        streak: currentStreak([...completedDays], today),
-        best: bestStreak([...completedDays]),
+        streak: currentStreak(done, today),
+        best: bestStreak(done),
         weekCount,
-        rate7: completionRate([...completedDays], 7, today),
-        weeks: weekCounts([...completedDays], today, HISTORY_WEEKS),
+        rate7: completionRate(done, 7, today),
+        weeks: weekCounts(done, today, HISTORY_WEEKS),
       };
     });
-  }, [habits, checkins]);
+  }, [habits, checkins, today]);
 
   return {
     views,
@@ -474,6 +542,8 @@ export function useHabitData() {
     checkinRows,
     loading: habits === null,
     error,
+    notice,
+    today,
     isOffline,
     queueSize,
     flushQueue,

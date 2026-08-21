@@ -16,6 +16,8 @@ export const metadata: Metadata = {
   title: "Habit",
   description: "A quiet habit tracker — do the thing, keep the streak.",
   icons: { icon: "/logo.svg", apple: "/logo.svg" },
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Habit", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

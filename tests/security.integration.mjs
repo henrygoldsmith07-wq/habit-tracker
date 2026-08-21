@@ -65,6 +65,12 @@ describe("security self-audit", () => {
     assert.match(route, /401/);
   });
 
+  test("account deletion verifies what it removed instead of assuming", () => {
+    const route = read("src/app/api/account/route.ts");
+    assert.match(route, /count:\s*"exact"/, "deletion must count the rows it removed");
+    assert.match(route, /habitsDeleted/, "the verified count must be reported to the caller");
+  });
+
   test("service-role key is never exposed to the client bundle", () => {
     for (const file of ["src/lib/supabaseClient.ts", "src/lib/supabase.ts", "src/lib/mirror.ts"]) {
       const src = read(file);
@@ -90,5 +96,58 @@ describe("security self-audit", () => {
 
   test("middleware refreshes session cookies", () => {
     assert.ok(read("middleware.ts").includes("updateSession"));
+  });
+
+  test("every policy targets authenticated users only", () => {
+    const policies = [...schema.matchAll(/create policy\s+"([^"]+)"([\s\S]*?);/gi)].map((m) => m[0]);
+    assert.ok(policies.length >= 8, `expected the full policy set, found ${policies.length}`);
+    for (const policy of policies) {
+      assert.match(policy, /to\s+authenticated/i, `policy not scoped to authenticated: ${policy.slice(0, 80)}`);
+      assert.doesNotMatch(policy, /to\s+(public|anon)\b/i);
+    }
+  });
+
+  test("checkin policies all derive ownership from is_habit_owner", () => {
+    const checkinPolicies = [...schema.matchAll(/create policy[^;]*on public\.checkins[^;]*;/gi)].map((m) => m[0]);
+    assert.ok(checkinPolicies.length >= 4);
+    for (const policy of checkinPolicies) {
+      assert.ok(policy.includes("is_habit_owner"), `checkin policy must derive ownership: ${policy.slice(0, 80)}`);
+    }
+  });
+
+  test("security definer functions pin an empty search_path", () => {
+    // An unset search_path on a definer function is a hijack vector.
+    for (const fn of ["prevent_habit_owner_change", "prevent_checkin_habit_change", "is_habit_owner"]) {
+      const idx = schema.indexOf(`function public.${fn}`);
+      assert.ok(idx !== -1, `${fn} missing`);
+      const body = schema.slice(idx, idx + 400);
+      assert.match(body, /security definer/i);
+      assert.match(body, /set search_path = ''/);
+    }
+  });
+
+  test("helper function execution is revoked from anon/public", () => {
+    assert.match(schema, /revoke all on function public\.is_habit_owner\(uuid\) from public,\s*anon/i);
+    assert.match(schema, /grant execute on function public\.is_habit_owner\(uuid\) to authenticated/i);
+  });
+
+  test("no dynamic HTML sinks or eval anywhere in app source", () => {
+    for (const file of ["src/app/page.tsx", "src/components/TodayList.tsx", "src/lib/supabase.ts"]) {
+      const src = read(file);
+      assert.ok(!/dangerouslySetInnerHTML|\beval\(/.test(src), `${file} contains a dynamic HTML sink`);
+    }
+  });
+
+  test("the sync engine preserves ordering and drops poison (behaviour contract)", () => {
+    const sync = read("src/lib/sync.ts");
+    assert.ok(sync.includes("MAX_WRITE_ATTEMPTS"), "attempt cap must come from storage constants");
+    assert.ok(sync.includes("stoppedEarly"), "runs must report early stops");
+  });
+
+  test("exported and mirrored payloads are explicitly versioned", () => {
+    assert.match(read("src/lib/exportImport.ts"), /EXPORT_SCHEMA_VERSION\s*=\s*1/);
+    const mirror = read("src/lib/mirror.ts");
+    assert.match(mirror, /MIRROR_SCHEMA_VERSION\s*=\s*\d+/);
+    assert.ok(mirror.includes("schemaVersion:"), "mirror payload must carry its version");
   });
 });

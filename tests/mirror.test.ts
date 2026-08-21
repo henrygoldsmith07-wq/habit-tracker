@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   HABIT_STORAGE_KEY,
+  LOCAL_KEYS,
+  MIRROR_SCHEMA_VERSION,
   PULSE_OPT_IN_KEY,
   buildLocalMirror,
+  clearLocalFootprint,
   clearLocalMirror,
   readPulseOptIn,
   writeLocalMirror,
   writePulseOptIn,
 } from "../src/lib/mirror";
+import { CACHE_KEY, QUEUE_KEY } from "../src/lib/storage";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 /** In-memory stand-in for localStorage so the mirror is testable in node. */
@@ -51,6 +55,36 @@ describe("the local Pulse mirror", () => {
     expect(mirror.checkins).toEqual(checkins);
     expect(mirror.day).toBe("2025-06-10");
     expect(mirror.mirroredAt).toBe("2025-06-10T21:00:00.000Z");
+  });
+
+  it("is versioned so consumers can detect which quality rules produced it", () => {
+    const mirror = buildLocalMirror(habits, checkins, "2025-06-10");
+    expect(mirror.schemaVersion).toBe(MIRROR_SCHEMA_VERSION);
+    expect(MIRROR_SCHEMA_VERSION).toBeGreaterThanOrEqual(2);
+  });
+
+  it("excludes offline placeholder rows — they are not facts yet", () => {
+    const temp: DbHabit = { ...habits[0]!, id: "temp-123", user_id: "pending" };
+    const mirror = buildLocalMirror([temp], checkins, "2025-06-10");
+    expect(mirror.habits).toEqual([]);
+  });
+
+  it("drops non-completions and orders checkins deterministically", () => {
+    const rows: DbCheckin[] = [
+      { id: "c3", habit_id: "h1", day: "2025-06-03", completed: false, created_at: "2025-06-03T20:00:00.000Z" },
+      { id: "c2", habit_id: "h2", day: "2025-06-02", completed: true, created_at: "2025-06-02T20:00:00.000Z" },
+      { id: "c1", habit_id: "h1", day: "2025-06-02", completed: true, created_at: "2025-06-02T19:00:00.000Z" },
+    ];
+    const mirror = buildLocalMirror(habits, rows, "2025-06-10");
+    // Sorted by (day, habit_id); the un-ticked row is not a completion.
+    expect(mirror.checkins.map((c) => c.id)).toEqual(["c1", "c2"]);
+  });
+
+  it("orders habits by their sort_order for stable diffs", () => {
+    const a = { ...habits[0]!, id: "a", sort_order: 2 };
+    const b = { ...habits[0]!, id: "b", sort_order: 1 };
+    const mirror = buildLocalMirror([a, b], [], "2025-06-10");
+    expect(mirror.habits.map((h) => h.id)).toEqual(["b", "a"]);
   });
 
   it("stores under the shared key Pulse reads", () => {
@@ -97,5 +131,26 @@ describe("the Pulse opt-in", () => {
 
     clearLocalMirror(storage);
     expect(storage.store.has(HABIT_STORAGE_KEY)).toBe(false);
+  });
+});
+
+describe("the local footprint", () => {
+  it("wipes mirror, consent flag, offline queue, and cache on sign-out", () => {
+    const storage = fakeStorage();
+    writeLocalMirror(buildLocalMirror(habits, checkins, "2025-06-10"), storage);
+    writePulseOptIn(true, storage);
+    for (const key of [QUEUE_KEY, CACHE_KEY]) storage.store.set(key, "{}");
+
+    clearLocalFootprint(storage);
+    for (const key of LOCAL_KEYS) {
+      expect(storage.store.has(key)).toBe(false);
+    }
+  });
+
+  it("declares every key it writes so the wipe cannot miss one", () => {
+    expect(LOCAL_KEYS).toContain(HABIT_STORAGE_KEY);
+    expect(LOCAL_KEYS).toContain(PULSE_OPT_IN_KEY);
+    expect(LOCAL_KEYS).toContain(QUEUE_KEY);
+    expect(LOCAL_KEYS).toContain(CACHE_KEY);
   });
 });

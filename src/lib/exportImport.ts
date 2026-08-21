@@ -1,4 +1,8 @@
 import type { DbCheckin, DbHabit, HabitExportV1 } from "./types";
+import { isValidISODate } from "./date";
+
+/** The export bundle version this build writes. Imports accept exactly this. */
+export const EXPORT_SCHEMA_VERSION = 1;
 
 /**
  * Build a structured export containing habits, checkins, settings, version.
@@ -12,7 +16,7 @@ export function buildExport(args: {
   exportedAt?: string;
 }): HabitExportV1 {
   return {
-    version: 1,
+    version: EXPORT_SCHEMA_VERSION,
     exportedAt: args.exportedAt ?? new Date().toISOString(),
     userId: args.userId ?? undefined,
     habits: args.habits.map(sanitizeHabit),
@@ -114,13 +118,10 @@ function validateCheckin(c: unknown, habits: DbHabit[]): string | null {
   const o = c as Record<string, unknown>;
   if (typeof o.id !== "string" || !o.id) return "id required";
   if (typeof o.habit_id !== "string" || !o.habit_id) return "habit_id required";
-  if (typeof o.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(o.day)) return "day YYYY-MM-DD";
+  if (typeof o.day !== "string" || !isValidISODate(o.day)) return "day YYYY-MM-DD";
   if (typeof o.completed !== "boolean") return "completed boolean";
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
   if (!habits.some((h) => h.id === o.habit_id)) return `habit_id ${o.habit_id} not in habits`;
-  // Validate date is real
-  const d = new Date(`${o.day}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return "day invalid date";
   return null;
 }
 

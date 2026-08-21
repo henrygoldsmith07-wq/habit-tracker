@@ -65,7 +65,7 @@ export default function Home() {
             <h1 className="text-3xl font-semibold tracking-tight">Habit</h1>
             <p className="max-w-sm text-ink2">Sign in to track your habits. Each account is isolated — RLS is the boundary.</p>
           </div>
-          <AuthForm onSuccess={() => window.location.reload()} />
+          <AuthForm />
           <SetupNotice />
         </main>
       </div>
@@ -113,10 +113,11 @@ export default function Home() {
           ) : null}
         </div>
         {auth.loading || data.loading ? <p className="text-ink3">Loading your habits…</p> : null}
-        {data.error ? <p className="rounded-lg border border-line bg-dangersoft p-3 text-sm text-danger">{data.error}</p> : null}
+        {data.error ? <p role="alert" className="rounded-lg border border-line bg-dangersoft p-3 text-sm text-danger">{data.error}</p> : null}
+        {data.notice ? <p role="status" className="rounded-lg border border-line bg-surface p-3 text-sm text-ink2">{data.notice}</p> : null}
         {!data.loading && !auth.loading ? (
           <>
-            {tab === "today" ? <TodayList views={active} toggle={data.toggle} /> : null}
+            {tab === "today" ? <TodayList views={active} today={data.today} toggle={data.toggle} /> : null}
             {tab === "history" ? <HistoryTable views={data.views} /> : null}
             {tab === "manage" ? (
               <div className="space-y-6">

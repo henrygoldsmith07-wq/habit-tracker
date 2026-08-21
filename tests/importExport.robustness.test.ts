@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { EXPORT_SCHEMA_VERSION, buildExport, parseImportJSON, validateImport } from "../src/lib/exportImport";
+import type { DbCheckin, DbHabit } from "../src/lib/types";
+
+const habit: DbHabit = {
+  id: "h1",
+  user_id: "u1",
+  name: "Read",
+  target_per_week: 3,
+  colour: "#6366f1",
+  sort_order: 0,
+  archived: false,
+  created_at: "2025-07-01T00:00:00.000Z",
+};
+
+const checkin = (id: string, day: string): DbCheckin => ({
+  id,
+  habit_id: "h1",
+  day,
+  completed: true,
+  created_at: `${day}T10:00:00.000Z`,
+});
+
+describe("import/export robustness", () => {
+  it("writes the declared schema version and accepts exactly that", () => {
+    const exp = buildExport({ habits: [habit], checkins: [], pulseOptIn: false });
+    expect(exp.version).toBe(EXPORT_SCHEMA_VERSION);
+    expect(validateImport(exp).ok).toBe(true);
+    expect(validateImport({ ...exp, version: EXPORT_SCHEMA_VERSION + 1 }).ok).toBe(false);
+  });
+
+  it("accepts a name at the 80-char limit and rejects one beyond", () => {
+    const edge = { ...habit, name: "x".repeat(80) };
+    expect(validateImport({ version: 1, exportedAt: new Date().toISOString(), habits: [edge], checkins: [], settings: { pulseOptIn: false } }).ok).toBe(true);
+    const over = { ...habit, name: "x".repeat(81) };
+    expect(validateImport({ version: 1, exportedAt: new Date().toISOString(), habits: [over], checkins: [], settings: { pulseOptIn: false } }).ok).toBe(false);
+  });
+
+  it("rejects targets outside 1-7", () => {
+    for (const bad of [0, 8, -1]) {
+      const exp = { version: 1, exportedAt: new Date().toISOString(), habits: [{ ...habit, target_per_week: bad }], checkins: [], settings: { pulseOptIn: false } };
+      expect(validateImport(exp).ok).toBe(false);
+    }
+  });
+
+  it("rejects impossible calendar days (Feb 30) even though they look formatted", () => {
+    const exp = buildExport({ habits: [habit], checkins: [checkin("c1", "2025-02-30")], pulseOptIn: false });
+    const result = validateImport(exp);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("day");
+  });
+
+  it("round-trips unicode names and many check-ins without loss", () => {
+    const unicode = { ...habit, name: "Lecture de romans 📚 — 20 min" };
+    const days = Array.from({ length: 120 }, (_, i) => {
+      const d = new Date(Date.UTC(2025, 0, 1 + i));
+      return d.toISOString().slice(0, 10);
+    });
+    const rows = days.map((day, i) => checkin(`c${i}`, day));
+    const json = JSON.stringify(buildExport({ habits: [unicode], checkins: rows, pulseOptIn: true }));
+    const parsed = parseImportJSON(json);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.habits[0].name).toBe("Lecture de romans 📚 — 20 min");
+      expect(parsed.data.checkins).toHaveLength(120);
+    }
+  });
+
+  it("keeps rejecting duplicate habit-day pairs after sanitisation", () => {
+    const raw = JSON.stringify(buildExport({ habits: [habit], checkins: [checkin("c1", "2025-07-04")], pulseOptIn: false }));
+    const parsed = JSON.parse(raw) as { checkins: unknown[] };
+    parsed.checkins.push(checkin("c2", "2025-07-04"));
+    expect(validateImport(parsed).ok).toBe(false);
+  });
+});

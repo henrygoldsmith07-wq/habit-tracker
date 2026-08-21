@@ -1,14 +1,15 @@
 "use client";
 
-import { todayISO } from "@/lib/date";
 import type { HabitView } from "@/lib/supabase";
 
 interface TodayListProps {
   views: readonly HabitView[];
+  /** The hook's rolling local day — stays correct when the tab crosses midnight. */
+  today: string;
   toggle: (habitId: string, day: string, completed: boolean) => Promise<void>;
 }
 
-export function TodayList({ views, toggle }: TodayListProps) {
+export function TodayList({ views, today, toggle }: TodayListProps) {
   if (views.length === 0) {
     return (
       <p className="rounded-xl border border-line bg-surface p-6 text-ink2">
@@ -28,7 +29,7 @@ export function TodayList({ views, toggle }: TodayListProps) {
               type="button"
               aria-pressed={view.doneToday}
               aria-label={`${view.doneToday ? "Undo" : "Mark done"} today: ${view.name}`}
-              onClick={() => void toggle(view.id, todayISO(), !view.doneToday)}
+              onClick={() => void toggle(view.id, today, !view.doneToday)}
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 text-lg font-semibold transition-colors ${
                 view.doneToday
                   ? "border-success bg-success text-onaccent"

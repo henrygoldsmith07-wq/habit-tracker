@@ -1,6 +1,6 @@
 "use client";
 
-import { useAuth } from "@/lib/auth";
+import { useAuth, deleteAccount } from "@/lib/auth";
 import { useState } from "react";
 
 export function AccountBar() {
@@ -11,16 +11,17 @@ export function AccountBar() {
   if (loading) return <p className="text-xs text-ink3">Checking session…</p>;
   if (!user) return null;
 
+  // deleteAccount() signs out on success; the auth-state subscription in the
+  // data hook reacts to that event (and wipes the local footprint) — no page
+  // reload needed.
   const handleDelete = async () => {
     if (!confirm("Delete your account and all habits/check-ins? This cannot be undone. Export first if you need a backup.")) return;
     setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch("/api/account", { method: "DELETE" });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error ?? "Delete failed");
-      await signOut();
-      window.location.reload();
+      const { error, habitsDeleted, warning } = await deleteAccount();
+      if (error) throw error;
+      setMsg(`Deleted ${habitsDeleted ?? 0} habit${habitsDeleted === 1 ? "" : "s"} and all check-ins.${warning ? ` ${warning}` : ""}`);
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Delete failed");
     } finally {

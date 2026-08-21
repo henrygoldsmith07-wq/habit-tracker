@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Habit",
+  "short_name": "Habit",
+  "description": "A quiet habit tracker — do the thing, keep the streak.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f4f6",
+  "theme_color": "#f4f4f6",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

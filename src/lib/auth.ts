@@ -75,18 +75,18 @@ export async function signUpWithPassword(email: string, password: string) {
   return supabase.auth.signUp({ email, password });
 }
 
-export async function deleteAccount(): Promise<{ error: Error | null }> {
+export async function deleteAccount(): Promise<{ error: Error | null; habitsDeleted?: number; warning?: string }> {
   // The client cannot delete auth.users directly; a server endpoint deletes
   // all habit rows (checkins cascade) and then the user via service role.
   try {
     const res = await fetch("/api/account", { method: "DELETE" });
+    const body = (await res.json().catch(() => ({}))) as { error?: string; habitsDeleted?: number; warning?: string };
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
       return { error: new Error(body.error ?? `Delete failed: ${res.status}`) };
     }
     const supabase = createClient();
     await supabase.auth.signOut();
-    return { error: null };
+    return { error: null, habitsDeleted: body.habitsDeleted, warning: body.warning };
   } catch (err) {
     return { error: err as Error };
   }

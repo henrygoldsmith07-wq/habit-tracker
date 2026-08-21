@@ -27,6 +27,8 @@ const QUEUE_KEY = "habit-tracker-offline-queue-v1";
 export const MAX_WRITE_ATTEMPTS = 5;
 const CACHE_KEY = "habit-tracker-cache-v1";
 
+export { QUEUE_KEY, CACHE_KEY };
+
 export function readQueue(storage: Storage | null = safeStorage()): QueuedWrite[] {
   if (!storage) return [];
   try {
@@ -99,6 +101,54 @@ export function dequeue(id: string, storage: Storage | null = safeStorage()): vo
     queue.filter((q) => q.id !== id),
     storage,
   );
+}
+
+/**
+ * Drop queued check-in writes that a newer direct write has superseded.
+ * Without this, a stale offline toggle replayed later would overwrite the
+ * newer value the user set once back online (LWW at the wrong layer).
+ * Pass `day` to target one day, omit it to drop every pending write for the
+ * habit's check-ins.
+ */
+export function dropQueuedForCheckin(
+  habitId: string,
+  day?: string,
+  storage: Storage | null = safeStorage(),
+): number {
+  const queue = readQueue(storage);
+  const kept = queue.filter((q) => {
+    if (q.kind !== "upsert_checkin" && q.kind !== "delete_checkin") return true;
+    const p = q.payload as { habit_id?: string; day?: string };
+    if (p.habit_id !== habitId) return true;
+    return day !== undefined && p.day !== day;
+  });
+  if (kept.length !== queue.length) writeQueue(kept, storage);
+  return queue.length - kept.length;
+}
+
+/**
+ * Drop queued writes touching a habit.
+ *
+ * - After a successful *delete*: omit `kinds` to purge everything for that
+ *   habit — replaying a queued insert would resurrect a ghost habit, and
+ *   replaying its check-ins would fail on the vanished foreign key forever.
+ * - After a successful *update/archive*: pass `kinds` to purge only the
+ *   superseded kind. An offline rename and an online archive touch different
+ *   fields and must both survive; two archives must not.
+ */
+export function dropQueuedForHabit(
+  habitId: string,
+  kinds?: readonly QueuedWrite["kind"][],
+  storage: Storage | null = safeStorage(),
+): number {
+  const queue = readQueue(storage);
+  const kept = queue.filter((q) => {
+    if (kinds && !kinds.includes(q.kind)) return true;
+    const p = q.payload as { id?: string; habit_id?: string };
+    return p.id !== habitId && p.habit_id !== habitId;
+  });
+  if (kept.length !== queue.length) writeQueue(kept, storage);
+  return queue.length - kept.length;
 }
 
 export function safeStorage(): Storage | null {

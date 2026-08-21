@@ -14,17 +14,37 @@
  * outright. Consent lives in the app and is read by Pulse — one source of
  * truth, never two that can disagree.
  *
- * This file owns both shapes. Keep the keys and the field names in step with
- * `createHabitSameOriginConnector` in apps/pulse/src/connectors/habit.ts.
+ * Schema contract (keep in step with `createHabitSameOriginConnector` in
+ * apps/pulse/src/connectors/habit.ts):
+ *  - Row shapes are exactly what Pulse's reader expects: habits keep
+ *    snake_case columns; checkins keep {habit_id, day, completed}.
+ *  - `schemaVersion` is additive: readers that predate it ignore it, and it
+ *    lets future readers detect which quality rules produced the mirror.
+ *  - Quality rules enforced here (v2): no optimistic placeholders (temp ids),
+ *    only real completions (`completed !== false`), and deterministic ordering
+ *    so consumers see stable diffs between mirrors.
+ *
+ * This file owns both shapes. Change both apps or neither.
  */
 
 import type { DbCheckin, DbHabit } from "./types";
+import { CACHE_KEY, QUEUE_KEY } from "./storage";
 
 /** Shared with Pulse's `HABIT_STORAGE_KEY`. Change both or neither. */
 export const HABIT_STORAGE_KEY = "habit-tracker-state-v1";
 
 /** Shared with Pulse's `HABIT_PULSE_OPT_IN_KEY`. Change both or neither. */
 export const PULSE_OPT_IN_KEY = "habit-tracker-pulse-opt-in";
+
+/**
+ * Version of the mirrored payload shape. v2 adds `schemaVersion`, filters
+ * placeholder rows, and guarantees ordering. Bump only with a documented
+ * consumer update in Pulse's habit connector.
+ */
+export const MIRROR_SCHEMA_VERSION = 2;
+
+/** Every storage key this app writes locally — used when wiping the footprint. */
+export const LOCAL_KEYS = [HABIT_STORAGE_KEY, PULSE_OPT_IN_KEY, QUEUE_KEY, CACHE_KEY] as const;
 
 /** The slice of storage this module needs, so tests can pass a fake. */
 export interface MirrorStorageLike {
@@ -43,7 +63,10 @@ function resolveStorage(explicit?: MirrorStorageLike): MirrorStorageLike | null 
 }
 
 export interface HabitLocalMirror {
+  schemaVersion: typeof MIRROR_SCHEMA_VERSION;
+  /** Real persisted habits only — no offline placeholders. Sorted by sort_order. */
   habits: DbHabit[];
+  /** Real completions only — sorted by (day, habit_id) for stable diffs. */
   checkins: DbCheckin[];
   /** The app's local calendar day at mirror time, YYYY-MM-DD. */
   day: string;
@@ -51,15 +74,31 @@ export interface HabitLocalMirror {
   mirroredAt: string;
 }
 
+/** Optimistic offline rows carry synthetic ids; they are not facts yet. */
+function isPlaceholder(habit: DbHabit): boolean {
+  return habit.id.startsWith("temp-");
+}
+
 export function buildLocalMirror(
-  habits: readonly DbHabit[],
-  checkins: readonly DbCheckin[],
+  rawHabits: readonly DbHabit[],
+  rawCheckins: readonly DbCheckin[],
   day: string,
   mirroredAt?: string,
 ): HabitLocalMirror {
+  const habits = rawHabits
+    .filter((h) => !isPlaceholder(h))
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+  const checkins = rawCheckins
+    .filter((c) => c.completed !== false)
+    .slice()
+    .sort((a, b) =>
+      a.day < b.day ? -1 : a.day > b.day ? 1 : a.habit_id < b.habit_id ? -1 : a.habit_id > b.habit_id ? 1 : 0,
+    );
   return {
-    habits: [...habits],
-    checkins: [...checkins],
+    schemaVersion: MIRROR_SCHEMA_VERSION,
+    habits,
+    checkins,
     day,
     mirroredAt: mirroredAt ?? new Date().toISOString(),
   };
@@ -108,5 +147,22 @@ export function writePulseOptIn(enabled: boolean, explicit?: MirrorStorageLike):
     if (!enabled) storage.removeItem(HABIT_STORAGE_KEY);
   } catch {
     // Blocked storage cannot hold the flag; the reader treats absence as off.
+  }
+}
+
+/**
+ * Wipe every local trace of the app: mirror, consent flag, offline queue,
+ * cache. Called on sign-out and account deletion so the next user of this
+ * browser starts from nothing.
+ */
+export function clearLocalFootprint(explicit?: MirrorStorageLike): void {
+  const storage = resolveStorage(explicit);
+  if (!storage) return;
+  for (const key of LOCAL_KEYS) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Blocked removal cannot be forced; the flag gate still holds.
+    }
   }
 }
