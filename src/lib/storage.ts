@@ -6,13 +6,25 @@
 
 export interface QueuedWrite {
   id: string;
-  kind: "upsert_checkin" | "delete_checkin" | "insert_habit" | "update_habit" | "delete_habit";
+  kind:
+    | "upsert_checkin"
+    | "delete_checkin"
+    | "insert_habit"
+    | "update_habit"
+    | "archive_habit"
+    | "delete_habit";
   payload: unknown;
   attempts: number;
   createdAt: string;
 }
 
 const QUEUE_KEY = "habit-tracker-offline-queue-v1";
+
+/**
+ * A write that has failed this many times is treated as poison and dropped on
+ * the next flush instead of blocking every later queued change forever.
+ */
+export const MAX_WRITE_ATTEMPTS = 5;
 const CACHE_KEY = "habit-tracker-cache-v1";
 
 export function readQueue(storage: Storage | null = safeStorage()): QueuedWrite[] {
@@ -55,6 +67,8 @@ export function enqueue(
     ...write,
   };
   // For idempotent checkin ops, collapse older duplicates for the same habit:day.
+  // Habit mutations of the same kind collapse per habit id (latest wins), so
+  // repeated offline renames/archives cannot grow the queue unboundedly.
   if (write.kind === "upsert_checkin" || write.kind === "delete_checkin") {
     const payload = write.payload as { habit_id?: string; day?: string };
     const key = `${payload.habit_id}:${payload.day}`;
@@ -63,6 +77,14 @@ export function enqueue(
       const p = q.payload as { habit_id?: string; day?: string };
       return `${p.habit_id}:${p.day}` !== key;
     });
+    filtered.push(next);
+    writeQueue(filtered, storage);
+  } else if (
+    (write.kind === "update_habit" || write.kind === "archive_habit") &&
+    typeof (write.payload as { id?: string }).id === "string"
+  ) {
+    const habitId = (write.payload as { id: string }).id;
+    const filtered = queue.filter((q) => !(q.kind === write.kind && (q.payload as { id?: string }).id === habitId));
     filtered.push(next);
     writeQueue(filtered, storage);
   } else {

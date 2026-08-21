@@ -63,9 +63,24 @@ Pulse reads only what this device's own browser holds.
 
 ## Schema
 
-- `habits` — name, target days per week (1-7), colour, sort order, archived.
+- `habits` — owner (`user_id`), name, target days per week (1-7), colour,
+  sort order, archived.
 - `checkins` — one row per habit per day (`unique (habit_id, day)`), so
   re-toggling upserts instead of duplicating.
 
-This app has no user accounts; like Noticed, RLS is permissive and the anon
-key is the access boundary. Do not store sensitive data here.
+Every row is owned by an authenticated account: RLS is enabled and forced,
+policies scope every read/write to `auth.uid()` (check-ins derive ownership
+from their parent habit), ownership columns are immutable after creation, and
+anon has no grants at all. Deleting an account removes its habits (check-ins
+cascade); with `SUPABASE_SERVICE_ROLE_KEY` set on the server, the auth record
+is removed too.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` / `build` | Next.js dev server / production build |
+| `npm run lint` + `npx tsc --noEmit` | ESLint and TypeScript checks (both run in CI) |
+| `npm test` | Unit tests (streaks, dates, storage, mirror, export/import, RLS) |
+| `npm run test:security` | Standalone security self-audit of schema/config/env handling |
+| `npm run e2e` | Playwright smoke tests against a local server |

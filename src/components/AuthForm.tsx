@@ -8,20 +8,37 @@ export function AuthForm({ onSuccess }: { onSuccess?: () => void }) {
   const [password, setPassword] = useState("");
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setLoading(true);
-    const fn = mode === "signin" ? signInWithPassword : signUpWithPassword;
-    const { error } = await fn(email.trim(), password);
-    setLoading(false);
-    if (error) {
-      setError(error.message);
-      return;
+    if (mode === "signin") {
+      const { error } = await signInWithPassword(email.trim(), password);
+      setLoading(false);
+      if (error) {
+        setError(error.message);
+        return;
+      }
+      onSuccess?.();
+    } else {
+      const { data, error } = await signUpWithPassword(email.trim(), password);
+      setLoading(false);
+      if (error) {
+        setError(error.message);
+        return;
+      }
+      // With email confirmation enabled there is no session yet — tell the
+      // person what happened instead of reloading them into a blank form.
+      if (!data.session) {
+        setNotice(`Account created. Check ${email.trim()} for a confirmation link, then sign in.`);
+        return;
+      }
+      onSuccess?.();
     }
-    onSuccess?.();
   };
 
   return (
@@ -57,6 +74,7 @@ export function AuthForm({ onSuccess }: { onSuccess?: () => void }) {
           />
         </div>
         {error ? <p className="rounded-lg bg-dangersoft p-2 text-sm text-danger">{error}</p> : null}
+        {notice ? <p className="rounded-lg bg-successsoft p-2 text-sm text-success">{notice}</p> : null}
         <button
           type="submit"
           disabled={loading}
@@ -67,7 +85,11 @@ export function AuthForm({ onSuccess }: { onSuccess?: () => void }) {
       </form>
       <button
         type="button"
-        onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
+        onClick={() => {
+          setMode(mode === "signin" ? "signup" : "signin");
+          setError(null);
+          setNotice(null);
+        }}
         className="mt-3 w-full text-sm text-ink3 hover:text-ink"
       >
         {mode === "signin" ? "Need an account? Sign up" : "Already have an account? Sign in"}

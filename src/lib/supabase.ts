@@ -8,12 +8,12 @@
  * replayed on reconnect without duplicating check-ins.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient, isSupabaseConfigured } from "./supabaseClient";
 import { todayISO } from "./date";
 import { bestStreak, completionRate, currentStreak, weekCounts } from "./streaks";
 import { buildLocalMirror, clearLocalMirror, readPulseOptIn, writeLocalMirror, writePulseOptIn } from "./mirror";
-import { dequeue, enqueue, readQueue, writeQueue } from "./storage";
+import { dequeue, enqueue, MAX_WRITE_ATTEMPTS, readQueue, writeQueue } from "./storage";
 import { buildExport, parseImportJSON } from "./exportImport";
 import type { DbCheckin, DbHabit } from "./types";
 
@@ -27,8 +27,6 @@ function getSupabase() {
   if (!_supabase) _supabase = createClient();
   return _supabase;
 }
-// Back-compat: some components import { supabase } directly.
-export const supabase = isSupabaseConfigured ? getSupabase() : null;
 
 export interface HabitView {
   id: string;
@@ -73,12 +71,18 @@ export function useHabitData() {
   const [isOffline, setIsOffline] = useState<boolean>(() => !isOnline());
   const [queueSize, setQueueSize] = useState<number>(() => readQueue().length);
 
+  // Monotonic sequence so a slow earlier fetch can never overwrite the
+  // results of a newer one (rapid refresh/toggle races).
+  const refreshSeq = useRef(0);
+
   const refresh = useCallback(async () => {
     const client = getSupabase();
     if (!client) return;
+    const seq = ++refreshSeq.current;
     // Ensure we have a session; if not, clear data so no cross-user leak via cache.
     const { data: sessionData } = await client.auth.getSession();
     if (!sessionData.session) {
+      if (seq !== refreshSeq.current) return;
       setHabits([]);
       setCheckinRows([]);
       setCheckins(new Map());
@@ -88,6 +92,7 @@ export function useHabitData() {
       client.from("habits").select("*").order("sort_order", { ascending: true }),
       client.from("checkins").select("*").order("day", { ascending: true }),
     ]);
+    if (seq !== refreshSeq.current) return;
     if (habitResult.error) {
       setError(habitResult.error.message);
       return;
@@ -112,9 +117,8 @@ export function useHabitData() {
     const client = getSupabase();
     if (!client) return;
     if (!isOnline()) return;
-    const queue = readQueue();
-    if (queue.length === 0) return;
-    for (const item of [...queue]) {
+    let dropped = 0;
+    for (const item of readQueue()) {
       try {
         if (item.kind === "upsert_checkin") {
           const p = item.payload as { habit_id: string; day: string; completed: boolean };
@@ -134,6 +138,10 @@ export function useHabitData() {
           const p = item.payload as { id: string; name: string; target_per_week: number; colour: string };
           const { error } = await client.from("habits").update({ name: p.name, target_per_week: p.target_per_week, colour: p.colour }).eq("id", p.id);
           if (error) throw error;
+        } else if (item.kind === "archive_habit") {
+          const p = item.payload as { id: string; archived: boolean };
+          const { error } = await client.from("habits").update({ archived: p.archived }).eq("id", p.id);
+          if (error) throw error;
         } else if (item.kind === "delete_habit") {
           const p = item.payload as { id: string };
           const { error } = await client.from("habits").delete().eq("id", p.id);
@@ -141,22 +149,31 @@ export function useHabitData() {
         }
         dequeue(item.id);
       } catch {
-        // Keep item for next retry, but bump attempts counter.
+        // Keep the item for retry unless it has exhausted its attempts —
+        // a permanently failing write must not block everything after it.
         const q = readQueue();
         const idx = q.findIndex((x) => x.id === item.id);
         if (idx !== -1) {
-          q[idx].attempts += 1;
-          writeQueue(q);
+          if (q[idx].attempts + 1 >= MAX_WRITE_ATTEMPTS) {
+            writeQueue(q.filter((x) => x.id !== item.id));
+            dropped += 1;
+          } else {
+            q[idx].attempts += 1;
+            writeQueue(q);
+            // Stop on first retryable failure to preserve order.
+            break;
+          }
         }
-        // Stop on first failure to preserve order.
-        break;
       }
     }
+    if (dropped > 0) setError(`${dropped} queued change${dropped === 1 ? "" : "s"} failed repeatedly and was discarded.`);
     setQueueSize(readQueue().length);
     await refresh();
   }, [refresh]);
 
-  // Track online/offline and auto-replay queue on reconnect.
+  // Track online/offline and auto-replay queue on reconnect. Also flush once
+  // on mount: a queue written offline in a previous session must not sit idle
+  // until the next offline→online transition.
   useEffect(() => {
     const onOnline = () => {
       setIsOffline(false);
@@ -165,7 +182,12 @@ export function useHabitData() {
     const onOffline = () => setIsOffline(true);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    // Deferred so the mount pass never sets state synchronously.
+    const kickoff = setTimeout(() => {
+      if (readQueue().length > 0 && isOnline()) void flushQueue();
+    }, 0);
     return () => {
+      clearTimeout(kickoff);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -316,9 +338,10 @@ export function useHabitData() {
   const setArchived = useCallback(async (id: string, archived: boolean) => {
     const client = getSupabase();
     if (!client) return;
-    // Archived is just an update; we treat offline same as updateHabit.
     if (!isOnline()) {
-      enqueue({ kind: "update_habit", payload: { id, archived } as unknown as { id: string; name: string; target_per_week: number; colour: string } });
+      // Archive is its own queue kind — replaying it as update_habit would
+      // send an empty column set and fail forever, blocking the queue.
+      enqueue({ kind: "archive_habit", payload: { id, archived } });
       setQueueSize(readQueue().length);
       setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, archived } : h)));
       setError("Offline — archive queued.");
@@ -368,7 +391,8 @@ export function useHabitData() {
 
   const exportData = useCallback(async () => {
     const client = getSupabase();
-    const userId = (await client?.auth.getUser())?.data.user?.id ?? null;
+    // getSession reads the local session without a network roundtrip.
+    const userId = client ? (await client.auth.getSession()).data.session?.user.id ?? null : null;
     return buildExport({ habits: habits ?? [], checkins: checkinRows, pulseOptIn, userId });
   }, [habits, checkinRows, pulseOptIn]);
 

@@ -31,5 +31,6 @@ jobs:
       - run: npm run lint --if-present
       - run: npx tsc --noEmit
       - run: npm test
+      - run: npm run test:security
       - run: npm run build
       - run: du -sh .next 2>/dev/null || echo "no build artifact to measure"
