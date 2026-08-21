@@ -1,0 +1,15 @@
+{
+  "name": "@ruflo/env-validation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency environment-variable validation shared across apps. Import or copy — no runtime dependency.",
+  "type": "module",
+  "main": "./env.mjs",
+  "types": "./env.d.ts",
+  "exports": {
+    ".": {
+      "types": "./env.d.ts",
+      "default": "./env.mjs"
+    }
+  }
+}
