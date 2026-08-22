@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { HabitInput } from "@/lib/supabase";
+import type { HabitInput } from "@/lib/data";
 
 const COLOURS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#a855f7"];
 

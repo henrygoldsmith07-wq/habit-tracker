@@ -1,0 +1,152 @@
+/**
+ * First-party auth: scrypt password hashing and opaque session tokens.
+ *
+ * - Passwords: `scrypt:<saltHex>:<hashHex>` with a random 16-byte salt per
+ *   user; verification is constant-time (timingSafeEqual).
+ * - Sessions: 32 random bytes as the cookie token; only its SHA-256 lives in
+ *   the database, so a database leak cannot be replayed as a login. The
+ *   cookie is httpOnly + SameSite=Lax (+ Secure outside development), which
+ *   also keeps cross-site POSTs from carrying it — the CSRF baseline for
+ *   this app's same-origin-only mutations, reinforced by an Origin check.
+ */
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { cookies } from "next/headers";
+import { NextResponse, type NextRequest } from "next/server";
+import { createUser, findUserByEmail, getDb, type UserRow } from "./db";
+
+export const SESSION_COOKIE = "habit_session";
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const MIN_PASSWORD_LENGTH = 8;
+
+// ---------- passwords ----------
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 64);
+  return `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [scheme, saltHex, hashHex] = stored.split(":");
+  if (scheme !== "scrypt" || !saltHex || !hashHex) return false;
+  const expected = Buffer.from(hashHex, "hex");
+  const actual = scryptSync(password, Buffer.from(saltHex, "hex"), expected.length);
+  return timingSafeEqual(expected, actual);
+}
+
+// ---------- accounts ----------
+
+export function registerUser(email: string, password: string): { user?: UserRow; error?: string } {
+  const normalized = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return { error: "Enter a valid email address" };
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return { error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` };
+  }
+  if (findUserByEmail(normalized)) return { error: "An account with this email already exists" };
+  return { user: createUser(normalized, hashPassword(password)) };
+}
+
+export function authenticate(email: string, password: string): UserRow | null {
+  const user = findUserByEmail(email.trim().toLowerCase());
+  // Comparable work whether or not the account exists (timing hygiene).
+  const stored = user?.password_hash ?? hashPassword("timing-equalizer");
+  if (user && verifyPassword(password, stored)) return user;
+  return null;
+}
+
+// ---------- sessions ----------
+
+function tokenHash(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function issueSession(userId: string): { token: string; maxAge: number } {
+  const token = randomBytes(32).toString("base64url");
+  getDb()
+    .prepare("insert into sessions (id, user_id, expires_at, created_at) values (?, ?, ?, ?)")
+    .run(tokenHash(token), userId, Date.now() + SESSION_TTL_MS, new Date().toISOString());
+  return { token, maxAge: Math.floor(SESSION_TTL_MS / 1000) };
+}
+
+export function destroySession(token: string | undefined): void {
+  if (!token) return;
+  getDb().prepare("delete from sessions where id = ?").run(tokenHash(token));
+}
+
+/** Resolves the signed-in user for a session cookie value, or null. */
+export function getUserFromToken(token: string | undefined): UserRow | null {
+  if (!token) return null;
+  const row = getDb()
+    .prepare(
+      `select u.* from sessions s join users u on u.id = s.user_id
+       where s.id = ? and s.expires_at > ?`,
+    )
+    .get(tokenHash(token), Date.now()) as UserRow | undefined;
+  return row ?? null;
+}
+
+export function setSessionCookie(response: NextResponse, token: string, maxAge: number): void {
+  response.cookies.set({
+    name: SESSION_COOKIE,
+    value: token,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge,
+  });
+}
+
+// ---------- request guards ----------
+
+const TOKEN_FROM_COOKIES = async (): Promise<string | undefined> => {
+  const store = await cookies();
+  return store.get(SESSION_COOKIE)?.value;
+};
+
+/** Server-component/route-handler helper reading the raw cookie store. */
+export async function currentUser(): Promise<UserRow | null> {
+  return getUserFromToken(await TOKEN_FROM_COOKIES());
+}
+
+export function json(body: unknown, status = 200): NextResponse {
+  return NextResponse.json(body, { status });
+}
+
+/**
+ * Route-handler guard. Returns `{ user }` or `{ denial }`. Mutating requests
+ * must present a same-origin Origin header when they carry one at all
+ * (browsers always do for cross-site fetches) — belt to SameSite=Lax's
+ * suspenders against CSRF.
+ */
+export async function requireUser(
+  req: NextRequest,
+): Promise<{ user: UserRow; denial?: undefined } | { user?: undefined; denial: NextResponse }> {
+  const origin = req.headers.get("origin");
+  if (origin && new URL(origin).host !== req.headers.get("host")) {
+    return { denial: json({ error: "Cross-origin request refused" }, 403) };
+  }
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const user = getUserFromToken(token);
+  if (!user) return { denial: json({ error: "Not authenticated" }, 401) };
+  return { user };
+}
+
+// ---------- naive per-IP throttle for credential endpoints ----------
+
+const attempts = new Map<string, { count: number; resetAt: number }>();
+const WINDOW_MS = 10 * 60 * 1000;
+// Generous enough for an E2E browser matrix sharing one dev-server IP
+// (signup/signin across five workers per run), tight enough to matter.
+const MAX_ATTEMPTS = 50;
+
+export function rateLimited(ip: string): boolean {
+  const now = Date.now();
+  const entry = attempts.get(ip);
+  if (!entry || entry.resetAt < now) {
+    attempts.set(ip, { count: 1, resetAt: now + WINDOW_MS });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > MAX_ATTEMPTS;
+}

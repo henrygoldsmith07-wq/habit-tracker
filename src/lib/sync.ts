@@ -12,7 +12,7 @@
  *    (see storage.dropQueuedForCheckin / dropQueuedForHabit), so a stale
  *    offline edit can never overwrite a newer decision made online.
  */
-import { MAX_WRITE_ATTEMPTS, dequeue, readQueue, writeQueue, type QueuedWrite } from "./storage";
+import { MAX_WRITE_ATTEMPTS, dequeue, readQueue, safeStorage, writeQueue, type QueuedWrite } from "./storage";
 
 export interface SyncError {
   message: string;
@@ -74,9 +74,13 @@ export async function runSyncQueue(
   adapter: SyncAdapter,
   storage?: Storage | null,
 ): Promise<SyncRunResult> {
+  // `undefined` means "use real localStorage"; explicit null stays a no-op
+  // store for tests. Passing storage ?? null here would silently disable
+  // replay on every production call path.
+  const store = storage === undefined ? safeStorage() : storage;
   const result: SyncRunResult = { applied: [], dropped: [], stoppedEarly: false };
 
-  for (const item of readQueue(storage ?? null)) {
+  for (const item of readQueue(store)) {
     let error: SyncError | null = null;
     try {
       error = await apply(adapter, item);
@@ -85,24 +89,24 @@ export async function runSyncQueue(
     }
 
     if (!error) {
-      dequeue(item.id, storage ?? null);
+      dequeue(item.id, store);
       result.applied.push(item.id);
       continue;
     }
 
-    const queue = readQueue(storage ?? null);
+    const queue = readQueue(store);
     const idx = queue.findIndex((x) => x.id === item.id);
     if (idx !== -1) {
       if (queue[idx].attempts + 1 >= MAX_WRITE_ATTEMPTS) {
         writeQueue(
           queue.filter((x) => x.id !== item.id),
-          storage ?? null,
+          store,
         );
         result.dropped.push(item.id);
         continue;
       }
       queue[idx].attempts += 1;
-      writeQueue(queue, storage ?? null);
+      writeQueue(queue, store);
     }
     // Stop on first retryable failure to preserve order.
     result.stoppedEarly = true;

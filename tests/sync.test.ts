@@ -119,6 +119,19 @@ describe("offline sync queue behaviour", () => {
     expect(calls).toContain("archive:h1:true");
   });
 
+  it("replays a write queued 45 days ago — long offline periods never expire", async () => {
+    const { writeQueue } = await import("../src/lib/storage");
+    const storage = fakeStorage();
+    const fortyFiveDaysAgo = new Date(Date.now() - 45 * 86_400_000).toISOString();
+    writeQueue(
+      [{ id: "ancient", kind: "upsert_checkin", attempts: 0, createdAt: fortyFiveDaysAgo, payload: { habit_id: "h1", day: "2025-06-01", completed: true } }],
+      storage,
+    );
+    const run = await runSyncQueue(okAdapter(), storage);
+    expect(run.applied).toEqual(["ancient"]);
+    expect(run.dropped).toEqual([]);
+  });
+
   it("survives an adapter that throws synchronously mid-run", async () => {
     const storage = fakeStorage();
     enqueue({ kind: "insert_habit", payload: { name: "x", target_per_week: 3, colour: "#6366f1", sort_order: 0 } }, storage);

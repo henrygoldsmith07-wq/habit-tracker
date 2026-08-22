@@ -8,10 +8,9 @@ import { ExportImport } from "@/components/ExportImport";
 import { HistoryTable } from "@/components/HistoryTable";
 import { ManageList } from "@/components/ManageList";
 import { PulseSettings } from "@/components/PulseSettings";
-import { SetupNotice } from "@/components/SetupNotice";
 import { TodayList } from "@/components/TodayList";
 import { useAuth } from "@/lib/auth";
-import { isSupabaseConfigured, useHabitData } from "@/lib/supabase";
+import { useHabitData } from "@/lib/data";
 
 function Logo({ size }: { size: number }) {
   return (
@@ -24,6 +23,16 @@ function Logo({ size }: { size: number }) {
       aria-hidden="true"
       unoptimized
     />
+  );
+}
+
+function BrandBlock() {
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <Logo size={48} />
+      <h1 className="text-3xl font-semibold tracking-tight">Habit</h1>
+      <p className="max-w-sm text-ink2">A quiet habit tracker — do the thing, keep the streak.</p>
+    </div>
   );
 }
 
@@ -40,33 +49,18 @@ export default function Home() {
   const auth = useAuth();
   const [tab, setTab] = useState<Tab>("today");
 
-  if (!isSupabaseConfigured) {
+  // Auth gate: secure by default. Anonymous visitors see only the sign-in form.
+  if (auth.loading || !auth.user) {
     return (
       <div className="flex flex-1 flex-col items-center bg-bg px-6 py-16">
         <main className="flex w-full max-w-md flex-col items-center gap-8 text-ink">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <Logo size={48} />
-            <h1 className="text-3xl font-semibold tracking-tight">Habit</h1>
-            <p className="max-w-sm text-ink2">A quiet habit tracker — do the thing, keep the streak.</p>
-          </div>
-          <SetupNotice />
-        </main>
-      </div>
-    );
-  }
-
-  // Auth gate: secure by default. Anonymous users see only the sign-in form.
-  if (!auth.loading && !auth.user) {
-    return (
-      <div className="flex flex-1 flex-col items-center bg-bg px-6 py-16">
-        <main className="flex w-full max-w-md flex-col items-center gap-8 text-ink">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <Logo size={48} />
-            <h1 className="text-3xl font-semibold tracking-tight">Habit</h1>
-            <p className="max-w-sm text-ink2">Sign in to track your habits. Each account is isolated — RLS is the boundary.</p>
-          </div>
-          <AuthForm />
-          {!isSupabaseConfigured ? <SetupNotice /> : null}
+          <BrandBlock />
+          <AuthForm
+            onSuccess={() => {
+              void auth.refresh();
+              void data.refresh();
+            }}
+          />
         </main>
       </div>
     );
@@ -112,10 +106,10 @@ export default function Home() {
             </p>
           ) : null}
         </div>
-        {auth.loading || data.loading ? <p className="text-ink3">Loading your habits…</p> : null}
+        {data.loading ? <p className="text-ink3">Loading your habits…</p> : null}
         {data.error ? <p role="alert" className="rounded-lg border border-line bg-dangersoft p-3 text-sm text-danger">{data.error}</p> : null}
         {data.notice ? <p role="status" className="rounded-lg border border-line bg-surface p-3 text-sm text-ink2">{data.notice}</p> : null}
-        {!data.loading && !auth.loading ? (
+        {!data.loading ? (
           <>
             {tab === "today" ? <TodayList views={active} today={data.today} toggle={data.toggle} /> : null}
             {tab === "history" ? <HistoryTable views={data.views} /> : null}

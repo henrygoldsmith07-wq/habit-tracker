@@ -1,0 +1,576 @@
+"use client";
+
+/**
+ * The habit data hook — authenticated against this app's own backend,
+ * offline-resilient.
+ *
+ * Security: every request carries an httpOnly session cookie and the server
+ * scopes every query to that session's user (see src/lib/db.ts). Offline
+ * writes are queued locally, deduped, and replayed on reconnect without
+ * duplicating check-ins; direct writes supersede stale queued ones.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { msUntilNextLocalMidnight, todayISO } from "./date";
+import { bestStreak, completionRate, currentStreak, weekCounts } from "./streaks";
+import {
+  buildLocalMirror,
+  clearLocalMirror,
+  readPulseOptIn,
+  writeLocalMirror,
+  writePulseOptIn,
+} from "./mirror";
+import {
+  DATA_CHANGED_KEY,
+  dropQueuedForCheckin,
+  dropQueuedForHabit,
+  enqueue,
+  notifyDataChanged,
+  readQueue,
+} from "./storage";import { runSyncQueue, type SyncAdapter, type SyncError } from "./sync";
+import { buildExport, exportableRows, parseImportJSON } from "./exportImport";
+import type { DbCheckin, DbHabit } from "./types";
+
+export const HISTORY_WEEKS = 8;
+
+export interface HabitView {
+  id: string;
+  name: string;
+  colour: string;
+  targetPerWeek: number;
+  sortOrder: number;
+  archived: boolean;
+  createdAt: string;
+  completedDays: Set<string>;
+  doneToday: boolean;
+  streak: number;
+  best: number;
+  weekCount: number;
+  rate7: number;
+  weeks: { weekStart: string; count: number }[];
+}
+
+export interface HabitInput {
+  name: string;
+  targetPerWeek: number;
+  colour: string;
+}
+
+function isOnline(): boolean {
+  try {
+    // Node 21+ exposes a global navigator without .onLine; treat unknown as online.
+    return typeof navigator !== "undefined" && typeof navigator.onLine === "boolean"
+      ? navigator.onLine
+      : true;
+  } catch {
+    return true;
+  }
+}
+
+/** Persisted data changed on this tab: bump the heartbeat other tabs listen for. */
+function markChanged(): void {
+  notifyDataChanged();
+}
+
+/**
+ * HTTP statuses that will fail identically on every retry — validation,
+ * permission, not-found. Anything else (network, timeouts, 5xx) is worth
+ * queueing. 401 is included on purpose: replaying while signed out would
+ * burn retries for nothing.
+ */
+function isPermanentHttpError(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
+
+async function api<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+  try {
+    const res = await fetch(path, {
+      headers: { "content-type": "application/json" },
+      ...init,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: res.status, message: body.error ?? `Request failed (${res.status})` };
+    }
+    return { ok: true, data: body as T };
+  } catch (e) {
+    // Network failure — always treated as transient by callers.
+    return { ok: false, status: 0, message: e instanceof Error ? e.message : "Network error" };
+  }
+}
+
+// Monotonic sequence so a slow earlier fetch can never overwrite the results
+// of a newer one (rapid refresh/toggle races). Module-level because exactly
+// one data hook instance drives the page.
+let refreshSequence = 0;
+
+export function useHabitData() {
+  const [habits, setHabits] = useState<DbHabit[] | null>(null);
+  const [checkinRows, setCheckinRows] = useState<DbCheckin[]>([]);
+  const [checkins, setCheckins] = useState<Map<string, Set<string>>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  /** Expected situations (offline queueing) — information, not failure. */
+  const [notice, setNotice] = useState<string | null>(null);
+  // The local calendar day as *state*: a tab left open across midnight must
+  // roll over instead of showing yesterday's streaks forever.
+  const [today, setToday] = useState<string>(() => todayISO());
+  const [pulseOptIn, setPulseOptInState] = useState<boolean>(() => readPulseOptIn());
+  const [isOffline, setIsOffline] = useState<boolean>(() => !isOnline());
+  const [queueSize, setQueueSize] = useState<number>(() => readQueue().length);
+
+  // Roll "today" over at local midnight (and re-arm for the next midnight).
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      timer = setTimeout(() => {
+        setToday(todayISO());
+        arm();
+      }, Math.max(1_000, msUntilNextLocalMidnight(new Date())));
+    };
+    arm();
+    return () => clearTimeout(timer);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const seq = ++refreshSequence;
+    const res = await api<{ habits: DbHabit[]; checkins: DbCheckin[] }>("/api/data");
+    if (seq !== refreshSequence) return;
+    if (!res.ok) {
+      if (res.status === 401) {
+        // Signed out (or session expired): show nothing rather than another
+        // account's state — the auth gate takes over from here.
+        setHabits([]);
+        setCheckinRows([]);
+        setCheckins(new Map());
+        setError(null);
+      } else {
+        setError(res.message);
+      }
+      return;
+    }
+    const rows = res.data.checkins;
+    const byHabit = new Map<string, Set<string>>();
+    for (const row of rows) {
+      if (!byHabit.has(row.habit_id)) byHabit.set(row.habit_id, new Set());
+      if (row.completed) byHabit.get(row.habit_id)!.add(row.day);
+    }
+    setHabits(res.data.habits);
+    setCheckinRows(rows);
+    setCheckins(byHabit);
+    setError(null);
+  }, []);
+
+  // A tab reopened the next morning must show the new day and fresh data
+  // immediately — background timers fire late, so re-derive on focus too.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      setToday(todayISO());
+      void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
+
+  // Multi-tab consistency: another tab bumping the heartbeat re-syncs this
+  // one. Storage events only fire in *other* tabs, so a tab never loops on
+  // its own writes.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === DATA_CHANGED_KEY && event.newValue !== null) {
+        setToday(todayISO());
+        void refresh();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [refresh]);
+
+  const buildAdapter = (): SyncAdapter => ({
+    async upsertCheckin(p) {
+      const r = await api("/api/checkins", { method: "PUT", body: JSON.stringify(p) });
+      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+    },
+    async deleteCheckin(p) {
+      const r = await api(`/api/checkins?habit_id=${encodeURIComponent(p.habit_id)}&day=${encodeURIComponent(p.day)}`, { method: "DELETE" });
+      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+    },
+    async insertHabit(p) {
+      const r = await api("/api/habits", { method: "POST", body: JSON.stringify(p) });
+      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+    },
+    async updateHabit(p) {
+      const r = await api(`/api/habits/${p.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: p.name, target_per_week: p.target_per_week, colour: p.colour }),
+      });
+      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+    },
+    async archiveHabit(p) {
+      const r = await api(`/api/habits/${p.id}`, { method: "PATCH", body: JSON.stringify({ archived: p.archived }) });
+      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+    },
+    async deleteHabit(p) {
+      const r = await api(`/api/habits/${p.id}`, { method: "DELETE" });
+      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+    },
+  });
+
+  const flushQueue = useCallback(async () => {
+    if (!isOnline()) return;
+    // Never replay without a live session: every write would fail with 401,
+    // burning retries until the poison cap discards the user's queued edits.
+    const me = await api<{ user: unknown }>("/api/me");
+    if (!me.ok) return;
+    const run = await runSyncQueue(buildAdapter());
+    if (run.dropped.length > 0) {
+      setError(`${run.dropped.length} queued change${run.dropped.length === 1 ? "" : "s"} failed repeatedly and was discarded.`);
+    }
+    // The queued situation has been resolved either way — its message must
+    // not outlive it.
+    if (readQueue().length === 0) setNotice(null);
+    markChanged();
+    setQueueSize(readQueue().length);
+    await refresh();
+  }, [refresh]);
+
+  // Track online/offline and auto-replay queue on reconnect. Also flush once
+  // on mount: a queue written offline in a previous session must not sit idle
+  // until the next offline→online transition.
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOffline(false);
+      setNotice(null);
+      void flushQueue();
+    };
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    // Deferred so the mount pass never sets state synchronously.
+    const kickoff = setTimeout(() => {
+      if (readQueue().length > 0 && isOnline()) void flushQueue();
+    }, 0);
+    return () => {
+      clearTimeout(kickoff);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [flushQueue]);
+
+  useEffect(() => {
+    // Initial load: the one legitimate sync fetch in an effect.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (habits === null) return;
+    if (readPulseOptIn()) writeLocalMirror(buildLocalMirror(habits, checkinRows, today));
+    else clearLocalMirror();
+  }, [habits, checkinRows, pulseOptIn, today]);
+
+  const setPulseOptIn = useCallback((enabled: boolean) => {
+    writePulseOptIn(enabled);
+    setPulseOptInState(enabled);
+  }, []);
+
+  // One network op at a time per habit-day: rapid ✓→✗ taps must resolve in
+  // tap order, or a slow earlier upsert could resurrect a just-deleted row.
+  const pendingToggles = useRef(new Map<string, Promise<void>>());
+
+  const toggle = useCallback(
+    async (habitId: string, day: string, completed: boolean) => {
+      // Optimistic UI
+      setCheckins((current) => {
+        const next = new Map(current);
+        const days = new Set(next.get(habitId) ?? []);
+        if (completed) days.add(day);
+        else days.delete(day);
+        next.set(habitId, days);
+        return next;
+      });
+      setCheckinRows((current) => {
+        const without = current.filter((row) => !(row.habit_id === habitId && row.day === day));
+        if (!completed) return without;
+        return [...without, { id: `${habitId}:${day}`, habit_id: habitId, day, completed: true, created_at: new Date().toISOString() }];
+      });
+
+      // If offline, queue and exit with clear signal.
+      if (!isOnline()) {
+        enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload: { habit_id: habitId, day, completed } });
+        markChanged();
+        setQueueSize(readQueue().length);
+        setNotice("Offline — change queued and will sync when reconnected.");
+        return;
+      }
+
+      // Serialize per habit-day so rapid taps resolve in tap order.
+      const key = `${habitId}:${day}`;
+      const previous = pendingToggles.current.get(key) ?? Promise.resolve();
+      const task = previous.catch(() => {}).then(async () => {
+        const res = completed
+          ? await api("/api/checkins", { method: "PUT", body: JSON.stringify({ habit_id: habitId, day, completed: true }) })
+          : await api(`/api/checkins?habit_id=${encodeURIComponent(habitId)}&day=${encodeURIComponent(day)}`, { method: "DELETE" });
+        if (!res.ok) {
+          const retryable = res.status === 0 || !isPermanentHttpError(res.status);
+          if (retryable) {
+            enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload: { habit_id: habitId, day, completed } });
+            setQueueSize(readQueue().length);
+          }
+          setError(res.message);
+          await refresh();
+        } else {
+          // This direct write supersedes any stale offline edit of the same
+          // day; purging keeps replay from overwriting the newer decision.
+          dropQueuedForCheckin(habitId, day);
+          markChanged();
+          setQueueSize(readQueue().length);
+          setNotice(null);
+          setError(null);
+        }
+      });
+      pendingToggles.current.set(key, task);
+      try {
+        await task;
+      } finally {
+        if (pendingToggles.current.get(key) === task) pendingToggles.current.delete(key);
+      }
+    },
+    [refresh],
+  );
+
+  const addHabit = useCallback(
+    async (input: HabitInput) => {
+      const trimmed = input.name.trim();
+      if (!trimmed || trimmed.length > 80) {
+        setError("Habit name must be 1-80 characters");
+        return;
+      }
+      const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 };
+      if (!isOnline()) {
+        enqueue({ kind: "insert_habit", payload });
+        markChanged();
+        setQueueSize(readQueue().length);
+        setNotice("Offline — habit queued and will sync when reconnected.");
+        // Optimistic placeholder
+        const temp: DbHabit = {
+          id: `temp-${Date.now()}`,
+          user_id: "pending",
+          name: trimmed,
+          target_per_week: input.targetPerWeek,
+          colour: input.colour,
+          sort_order: habits?.length ?? 0,
+          archived: false,
+          created_at: new Date().toISOString(),
+        };
+        setHabits((c) => [...(c ?? []), temp]);
+        return;
+      }
+      const res = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(payload) });
+      if (!res.ok) {
+        // Queue for retry unless the API rejected the row itself
+        // (validation failures will fail identically forever).
+        if (res.status === 0 || !isPermanentHttpError(res.status)) {
+          enqueue({ kind: "insert_habit", payload });
+          markChanged();
+          setQueueSize(readQueue().length);
+        }
+        setError(res.message);
+        return;
+      }
+      markChanged();
+      setHabits((current) => [...(current ?? []), res.data]);
+      setError(null);
+    },
+    [habits?.length],
+  );
+
+  const updateHabit = useCallback(async (id: string, input: HabitInput) => {
+    const trimmed = input.name.trim();
+    if (!trimmed) {
+      setError("Name required");
+      return;
+    }
+    if (!isOnline()) {
+      enqueue({ kind: "update_habit", payload: { id, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } });
+      markChanged();
+      setQueueSize(readQueue().length);
+      setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } : h)));
+      setNotice("Offline — update queued.");
+      return;
+    }
+    const res = await api<DbHabit>(`/api/habits/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour }),
+    });
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    // This rename supersedes any queued offline renames of the same habit.
+    dropQueuedForHabit(id, ["update_habit"]);
+    markChanged();
+    setQueueSize(readQueue().length);
+    setHabits((current) => (current ?? []).map((habit) => (habit.id === id ? (res.data as DbHabit) : habit)));
+    setError(null);
+  }, []);
+
+  const setArchived = useCallback(async (id: string, archived: boolean) => {
+    if (!isOnline()) {
+      // Archive is its own queue kind — replaying it as update_habit would
+      // send an empty column set and fail forever, blocking the queue.
+      enqueue({ kind: "archive_habit", payload: { id, archived } });
+      markChanged();
+      setQueueSize(readQueue().length);
+      setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, archived } : h)));
+      setNotice("Offline — archive queued.");
+      return;
+    }
+    const res = await api<DbHabit>(`/api/habits/${id}`, { method: "PATCH", body: JSON.stringify({ archived }) });
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    // This archive state supersedes queued offline archives of the habit.
+    dropQueuedForHabit(id, ["archive_habit"]);
+    markChanged();
+    setQueueSize(readQueue().length);
+    setHabits((current) => (current ?? []).map((habit) => (habit.id === id ? { ...habit, archived } : habit)));
+    setError(null);
+  }, []);
+
+  const removeHabit = useCallback(
+    async (id: string) => {
+      // Optimistic
+      const prevHabits = habits;
+      const prevRows = checkinRows;
+      const prevMap = checkins;
+      setHabits((current) => (current ?? []).filter((habit) => habit.id !== id));
+      setCheckins((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+      setCheckinRows((current) => current.filter((row) => row.habit_id !== id));
+
+      if (!isOnline()) {
+        enqueue({ kind: "delete_habit", payload: { id } });
+        markChanged();
+        setQueueSize(readQueue().length);
+        setNotice("Offline — delete queued.");
+        return;
+      }
+      const res = await api(`/api/habits/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        // Revert on failure
+        if (prevHabits) setHabits(prevHabits);
+        setCheckinRows(prevRows);
+        setCheckins(prevMap);
+        setError(res.message);
+        return;
+      }
+      // The habit is gone: purge every queued write about it. Replaying a
+      // queued insert would resurrect a ghost habit; replaying its check-ins
+      // would fail on the vanished foreign key forever.
+      dropQueuedForHabit(id);
+      markChanged();
+      setQueueSize(readQueue().length);
+      setError(null);
+    },
+    [habits, checkinRows, checkins],
+  );
+
+  const exportData = useCallback(async () => {
+    // Placeholders are not facts; they must never reach a durable backup.
+    const clean = exportableRows(habits ?? [], checkinRows);
+    // userId is omitted: the bundle stays portable across accounts/devices.
+    return buildExport({ habits: clean.habits, checkins: clean.checkins, pulseOptIn });
+  }, [habits, checkinRows, pulseOptIn]);
+
+  const importData = useCallback(
+    async (json: string) => {
+      const parsed = parseImportJSON(json);
+      if (!parsed.ok) {
+        setError(parsed.error);
+        return { ok: false as const, error: parsed.error };
+      }
+      if (!isOnline()) {
+        // Import is a batch upsert; half-applying it offline would leave
+        // the account in a state the user cannot see or verify.
+        return { ok: false as const, error: "Import needs a connection — go online and try again." };
+      }
+      const res = await api<{ habits: number; checkins: number }>("/api/habits/import", {
+        method: "POST",
+        body: JSON.stringify({ habits: parsed.data.habits, checkins: parsed.data.checkins.map((c) => ({ habit_id: c.habit_id, day: c.day, completed: c.completed })) }),
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return { ok: false as const, error: res.message };
+      }
+      writePulseOptIn(parsed.data.settings.pulseOptIn);
+      setPulseOptInState(parsed.data.settings.pulseOptIn);
+      // The import is now the authoritative state for these ids: stale
+      // offline edits of them must not replay over it (same conflict rule
+      // as direct online writes).
+      for (const h of parsed.data.habits) dropQueuedForHabit(h.id);
+      markChanged();
+      setQueueSize(readQueue().length);
+      await refresh();
+      return {
+        ok: true as const,
+        habits: res.data.habits,
+        checkins: res.data.checkins,
+      };
+    },
+    [refresh],
+  );
+
+  const views: HabitView[] = useMemo(() => {
+    return (habits ?? []).map((habit) => {
+      const completedDays = checkins.get(habit.id) ?? new Set<string>();
+      const done = [...completedDays];
+      const weekCount = weekCounts(done, today, 1)[0]?.count ?? 0;
+      return {
+        id: habit.id,
+        name: habit.name,
+        colour: habit.colour,
+        targetPerWeek: habit.target_per_week,
+        sortOrder: habit.sort_order,
+        archived: Boolean(habit.archived),
+        createdAt: habit.created_at,
+        completedDays,
+        doneToday: completedDays.has(today),
+        streak: currentStreak(done, today),
+        best: bestStreak(done),
+        weekCount,
+        rate7: completionRate(done, 7, today),
+        weeks: weekCounts(done, today, HISTORY_WEEKS),
+      };
+    });
+  }, [habits, checkins, today]);
+
+  return {
+    views,
+    habits: habits ?? [],
+    checkinRows,
+    loading: habits === null,
+    error,
+    notice,
+    today,
+    isOffline,
+    queueSize,
+    flushQueue,
+    refresh,
+    pulseOptIn,
+    setPulseOptIn,
+    toggle,
+    addHabit,
+    updateHabit,
+    setArchived,
+    removeHabit,
+    exportData,
+    importData,
+  };
+}

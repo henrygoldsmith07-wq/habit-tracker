@@ -28,7 +28,7 @@
  */
 
 import type { DbCheckin, DbHabit } from "./types";
-import { CACHE_KEY, QUEUE_KEY } from "./storage";
+import { CACHE_KEY, DATA_CHANGED_KEY, QUEUE_KEY } from "./storage";
 
 /** Shared with Pulse's `HABIT_STORAGE_KEY`. Change both or neither. */
 export const HABIT_STORAGE_KEY = "habit-tracker-state-v1";
@@ -70,6 +70,8 @@ export interface HabitLocalMirror {
   checkins: DbCheckin[];
   /** The app's local calendar day at mirror time, YYYY-MM-DD. */
   day: string;
+  /** IANA zone `day` (and every check-in) was recorded in — event provenance. */
+  timezone: string;
   /** When this snapshot was written, for freshness probes. */
   mirroredAt: string;
 }
@@ -77,6 +79,15 @@ export interface HabitLocalMirror {
 /** Optimistic offline rows carry synthetic ids; they are not facts yet. */
 function isPlaceholder(habit: DbHabit): boolean {
   return habit.id.startsWith("temp-");
+}
+
+/** Best available IANA zone; always falls back to UTC. */
+function deviceTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
 }
 
 export function buildLocalMirror(
@@ -100,6 +111,7 @@ export function buildLocalMirror(
     habits,
     checkins,
     day,
+    timezone: deviceTimezone(),
     mirroredAt: mirroredAt ?? new Date().toISOString(),
   };
 }
@@ -158,7 +170,7 @@ export function writePulseOptIn(enabled: boolean, explicit?: MirrorStorageLike):
 export function clearLocalFootprint(explicit?: MirrorStorageLike): void {
   const storage = resolveStorage(explicit);
   if (!storage) return;
-  for (const key of LOCAL_KEYS) {
+  for (const key of [...LOCAL_KEYS, DATA_CHANGED_KEY]) {
     try {
       storage.removeItem(key);
     } catch {

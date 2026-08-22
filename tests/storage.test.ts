@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildExport, parseImportJSON, validateImport } from "../src/lib/exportImport";
-import { enqueue, readQueue, safeGetJSON } from "../src/lib/storage";
+import { DATA_CHANGED_KEY, enqueue, notifyDataChanged, readQueue, safeGetJSON, writeQueue } from "../src/lib/storage";
 import { buildLocalMirror, clearLocalMirror, readPulseOptIn, writeLocalMirror, writePulseOptIn, HABIT_STORAGE_KEY, PULSE_OPT_IN_KEY } from "../src/lib/mirror";
 import type { DbHabit, DbCheckin } from "../src/lib/types";
 
@@ -59,6 +59,39 @@ describe("corrupted storage handling", () => {
     enqueue({ kind: "upsert_checkin", payload: { habit_id: "h1", day: "2025-07-04" } }, s as unknown as Storage);
     enqueue({ kind: "upsert_checkin", payload: { habit_id: "h1", day: "2025-07-05" } }, s as unknown as Storage);
     expect(readQueue(s as unknown as Storage).length).toBe(2);
+  });
+
+  it("survives a half-corrupted queue: valid entries kept, garbage dropped", () => {
+    const s = fakeStorage();
+    s.setItem(
+      "habit-tracker-offline-queue-v1",
+      JSON.stringify([
+        { id: "ok-1", kind: "upsert_checkin", attempts: 0, createdAt: new Date().toISOString(), payload: { habit_id: "h1", day: "2025-07-04" } },
+        { garbage: true },
+        null,
+        { id: 42, kind: "upsert_checkin", attempts: 0, createdAt: new Date().toISOString(), payload: {} },
+      ]),
+    );
+    const q = readQueue(s as unknown as Storage);
+    expect(q).toHaveLength(1);
+    expect(q[0].id).toBe("ok-1");
+  });
+
+  it("keeps old queued writes — long offline periods never expire data", () => {
+    const s = fakeStorage();
+    const fortyFiveDaysAgo = new Date(Date.now() - 45 * 86_400_000).toISOString();
+    writeQueue(
+      [{ id: "old-1", kind: "upsert_checkin", attempts: 0, createdAt: fortyFiveDaysAgo, payload: { habit_id: "h1", day: "2025-06-01", completed: true } }],
+      s as unknown as Storage,
+    );
+    expect(readQueue(s as unknown as Storage)).toHaveLength(1);
+  });
+
+  it("bumps the cross-tab heartbeat on data changes", () => {
+    const s = fakeStorage();
+    notifyDataChanged(s as unknown as Storage);
+    const first = Number(s.store.get(DATA_CHANGED_KEY));
+    expect(first).toBeGreaterThan(0);
   });
 });
 

@@ -1,5 +1,7 @@
 node_modules/
 .next/
+.next-authed/
+data/
 dist/
 build/
 out/
@@ -19,4 +21,5 @@ playwright-report/
 
 # Local tooling output
 *.log
+pw-out.txt
 tsconfig.tsbuildinfo

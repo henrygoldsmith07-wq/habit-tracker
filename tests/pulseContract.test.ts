@@ -28,9 +28,23 @@ const checkins: DbCheckin[] = [
 ];
 
 describe("Pulse event contract", () => {
+  /**
+   * Version negotiation rule (both sides): consumers accept the versions
+   * they know and treat unknown HIGHER versions as additive — read what you
+   * recognise, ignore the rest, never hard-fail. Lower/unknown shapes only
+   * appear if a field is removed, which requires a coordinated bump.
+   */
   it("storage key names match what the connector reads, byte for byte", () => {
     expect(HABIT_STORAGE_KEY).toBe("habit-tracker-state-v1");
     expect(PULSE_OPT_IN_KEY).toBe("habit-tracker-pulse-opt-in");
+  });
+
+  it("carries the recording timezone so events have provenance", () => {
+    const mirror = buildLocalMirror(habits, checkins, "2025-06-10");
+    expect(mirror.timezone).toMatch(/^[A-Za-z0-9_+\-/]+$/);
+    // The connector maps this onto every emitted event; UTC is the honest floor.
+    expect(mirror.timezone.length).toBeGreaterThan(0);
+    expect(() => new Intl.DateTimeFormat("en", { timeZone: mirror.timezone })).not.toThrow();
   });
 
   it("every mirrored habit row satisfies the connector's row guard", () => {

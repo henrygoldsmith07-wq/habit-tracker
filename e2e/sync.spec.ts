@@ -1,0 +1,62 @@
+import { expect, test, type Page } from "@playwright/test";
+import { signUp } from "./helpers";
+
+test.describe("offline replay", () => {
+  test("a toggle made offline queues, then replays on reconnect without loss", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "network simulation runs once");
+    await signUp(page);
+    await page.goto("/");
+    // Seed one habit through the real Manage flow.
+    await page.getByRole("button", { name: "Manage" }).click();
+    await page.locator("#habit-name").fill("Run");
+    await page.getByRole("button", { name: "Add habit" }).click();
+    await expect(page.getByText("Run")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Today" }).click();
+    await page.context().setOffline(true);
+    await page.getByRole("button", { name: /Mark done today: Run/ }).click();
+    await expect(page.getByRole("status").filter({ hasText: /queued/i }).first()).toBeVisible();
+
+    // Back online: the browser's own online event drains the queue.
+    await page.context().setOffline(false);
+    const undo = page.getByRole("button", { name: /Undo today: Run/ });
+    await expect(undo).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+    // The stale offline notice must clear once its situation resolves.
+    await expect(page.getByRole("status").filter({ hasText: /queued/i })).toHaveCount(0);
+  });
+});
+
+test.describe("multi-tab consistency", () => {
+  function markDone(p: Page) {
+    return p.getByRole("button", { name: /Mark done today: Read 20 pages/ });
+  }
+
+  test("a toggle in one tab appears in another via the change heartbeat", async ({ browser }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "multi-tab runs once");
+    const context = await browser.newContext();
+    const pageA = await context.newPage();
+
+    // One account, two tabs: signup sets a context-wide session cookie.
+    await signUp(pageA);
+    await pageA.goto("/");
+    await pageA.getByRole("button", { name: "Manage" }).click();
+    await pageA.locator("#habit-name").fill("Read 20 pages");
+    await pageA.getByRole("button", { name: "Add habit" }).click();
+    await expect(pageA.getByText("Read 20 pages")).toBeVisible({ timeout: 15_000 });
+    await pageA.getByRole("button", { name: "Today" }).click();
+
+    const pageB = await context.newPage();
+    await pageB.goto("/");
+    await expect(pageB.getByText("Read 20 pages")).toBeVisible({ timeout: 10_000 });
+
+    // Toggle in tab A…
+    await markDone(pageA).click();
+    await expect(pageA.getByRole("button", { name: /Undo today: Read 20 pages/ })).toHaveAttribute("aria-pressed", "true");
+
+    // …tab B hears the storage heartbeat and re-syncs without any reload.
+    const undoB = pageB.getByRole("button", { name: /Undo today: Read 20 pages/ });
+    await expect(undoB).toBeVisible({ timeout: 10_000 });
+    await expect(undoB).toHaveAttribute("aria-pressed", "true");
+    await context.close();
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import type { HabitView } from "@/lib/supabase";
+import type { HabitView } from "@/lib/data";
 
 interface TodayListProps {
   views: readonly HabitView[];

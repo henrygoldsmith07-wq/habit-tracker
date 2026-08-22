@@ -1,107 +1,105 @@
 "use client";
 
+/**
+ * Session state against this app's own cookie backend. The httpOnly cookie
+ * is unreadable from JS by design — /api/me is the source of truth.
+ */
 import { useCallback, useEffect, useState } from "react";
-import type { AuthError, Session, User } from "@supabase/supabase-js";
-import { createClient, isSupabaseConfigured } from "./supabaseClient";
+import { clearLocalFootprint } from "./mirror";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+}
 
 export interface AuthState {
-  user: User | null;
-  session: Session | null;
+  user: AuthUser | null;
   loading: boolean;
 }
 
-const notConfigured = {
-  data: { user: null as User | null, session: null as Session | null },
-  error: { message: "Supabase is not configured" } as AuthError,
-};
-
 export function useAuth(): AuthState & {
-  signOut: () => Promise<{ error: AuthError | null }>;
   refresh: () => Promise<void>;
+  signOut: () => Promise<void>;
 } {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  // Nothing to load when unconfigured, so start settled instead of
-  // flipping state inside an effect.
-  const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    // Without credentials there is no session to restore — the UI shows its
-    // setup notice instead. Creating a client here would throw.
-    if (!isSupabaseConfigured) return;
-    const supabase = createClient();
-    const { data } = await supabase.auth.getSession();
-    setSession(data.session);
-    setUser(data.session?.user ?? null);
-    setLoading(false);
+    try {
+      const res = await fetch("/api/me");
+      setUser(res.ok ? ((await res.json()) as { user: AuthUser }).user : null);
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    const supabase = createClient();
     let mounted = true;
-
-    supabase.auth
-      .getSession()
-      .then(({ data }: { data: { session: Session | null } }) => {
+    fetch("/api/me")
+      .then(async (res) => {
         if (!mounted) return;
-        setSession(data.session);
-        setUser(data.session?.user ?? null);
-        setLoading(false);
+        setUser(res.ok ? ((await res.json()) as { user: AuthUser }).user : null);
       })
       .catch(() => {
+        if (mounted) setUser(null);
+      })
+      .finally(() => {
         if (mounted) setLoading(false);
       });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!mounted) return;
-      setSession(nextSession);
-      setUser(nextSession?.user ?? null);
-      setLoading(false);
-    });
-
     return () => {
       mounted = false;
-      subscription.unsubscribe();
     };
   }, []);
 
+  // Signing out wipes every local trace on this browser: the Pulse mirror,
+  // the consent flag, the offline queue and any cached state.
   const signOut = useCallback(async () => {
-    if (!isSupabaseConfigured) return notConfigured;
-    const supabase = createClient();
-    return supabase.auth.signOut();
+    await fetch("/api/auth/signout", { method: "POST" }).catch(() => undefined);
+    clearLocalFootprint();
+    setUser(null);
   }, []);
 
-  return { user, session, loading, signOut, refresh };
+  return { user, loading, refresh, signOut };
 }
 
-export async function signInWithPassword(email: string, password: string) {
-  if (!isSupabaseConfigured) return notConfigured;
-  const supabase = createClient();
-  return supabase.auth.signInWithPassword({ email, password });
+export async function signIn(email: string, password: string): Promise<{ error?: string }> {
+  const res = await fetch("/api/auth/signin", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  if (res.ok) return {};
+  const body = await res.json().catch(() => ({}));
+  return { error: body.error ?? `Sign in failed (${res.status})` };
 }
 
-export async function signUpWithPassword(email: string, password: string) {
-  if (!isSupabaseConfigured) return notConfigured;
-  const supabase = createClient();
-  return supabase.auth.signUp({ email, password });
+export async function signUp(email: string, password: string): Promise<{ error?: string }> {
+  const res = await fetch("/api/auth/signup", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  if (res.ok) return {};
+  const body = await res.json().catch(() => ({}));
+  return { error: body.error ?? `Sign up failed (${res.status})` };
 }
 
-export async function deleteAccount(): Promise<{ error: Error | null; habitsDeleted?: number; warning?: string }> {
-  // The client cannot delete auth.users directly; a server endpoint deletes
-  // all habit rows (checkins cascade) and then the user via service role.
+export async function deleteAccount(): Promise<{
+  error: Error | null;
+  habitsDeleted?: number;
+  warning?: string;
+}> {
   try {
     const res = await fetch("/api/account", { method: "DELETE" });
-    const body = (await res.json().catch(() => ({}))) as { error?: string; habitsDeleted?: number; warning?: string };
-    if (!res.ok) {
-      return { error: new Error(body.error ?? `Delete failed: ${res.status}`) };
-    }
-    if (isSupabaseConfigured) {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    }
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      habitsDeleted?: number;
+      warning?: string;
+    };
+    if (!res.ok) return { error: new Error(body.error ?? `Delete failed: ${res.status}`) };
+    clearLocalFootprint();
     return { error: null, habitsDeleted: body.habitsDeleted, warning: body.warning };
   } catch (err) {
     return { error: err as Error };

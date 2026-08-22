@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { HabitForm } from "./HabitForm";
-import type { HabitInput, HabitView } from "@/lib/supabase";
+import type { HabitInput, HabitView } from "@/lib/data";
 
 interface ManageListProps {
   active: readonly HabitView[];

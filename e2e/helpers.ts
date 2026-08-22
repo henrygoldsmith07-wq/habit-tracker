@@ -1,0 +1,36 @@
+import { expect, type Page } from "@playwright/test";
+
+/**
+ * Shared helpers for specs driving the real backend. Each test signs up a
+ * fresh account through the actual /api/auth/signup route handler — the
+ * session cookie lands in the browser context and every later navigation is
+ * signed in. Unique emails per call keep parallel workers isolated even
+ * though they share one dev server (and one SQLite file).
+ */
+
+const PASSWORD = "e2e-password-123";
+
+export async function signUp(page: Page): Promise<string> {
+  const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@test.local`;
+  const res = await page.request.post("/api/auth/signup", {
+    data: { email, password: PASSWORD },
+  });
+  if (!res.ok()) throw new Error(`signup failed: ${res.status()} ${await res.text()}`);
+  return email;
+}
+
+export async function signIn(page: Page, email: string): Promise<void> {
+  const res = await page.request.post("/api/auth/signin", {
+    data: { email, password: PASSWORD },
+  });
+  if (!res.ok()) throw new Error(`signin failed: ${res.status()}`);
+}
+
+export async function addHabitViaUi(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name: "Manage" }).click();
+  await page.locator("#habit-name").fill(name);
+  // Scoped by id: "Habit" also labels the section wrapper.
+  await page.getByLabel("Days per week").selectOption("3");
+  await page.getByRole("button", { name: "Add habit" }).click();
+  await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+}

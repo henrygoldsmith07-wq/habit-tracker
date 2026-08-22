@@ -1,6 +1,6 @@
 "use client";
 
-import type { HabitView } from "@/lib/supabase";
+import type { HabitView } from "@/lib/data";
 
 function weekLabel(weekStart: string): string {
   const [, month, day] = weekStart.split("-").map(Number);

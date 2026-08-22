@@ -1,10 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * E2E smoke tests. The app needs Supabase env vars to render data screens,
- * so the suite asserts on what is reachable without credentials: the
- * unconfigured state renders the setup notice instead of failing silently —
- * which is exactly the behaviour the README promises.
+ * E2E against the real backend: the webServer boots Next.js with its own
+ * throwaway SQLite database, and specs drive genuine signup → habits →
+ * offline-replay flows through the actual route handlers. No mocks.
+ *
+ * Browser matrix covers Chromium/Firefox/WebKit plus mobile Safari
+ * (WebKit engine) and Android Chrome (Blink) device profiles.
  */
 export default defineConfig({
   testDir: "./e2e",
@@ -13,16 +15,25 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
+    baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: process.env.E2E_BASE_URL
-    ? undefined
-    : {
-        command: "npm run dev",
-        url: "http://localhost:3000",
-        reuseExistingServer: !process.env.CI,
-        timeout: 120_000,
-      },
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    // Mobile Safari = WebKit engine at phone viewport/touch; Android Chrome = Blink.
+    { name: "mobile-safari", use: { ...devices["iPhone 13"] } },
+    { name: "android-chrome", use: { ...devices["Pixel 7"] } },
+  ],
+  webServer: {
+    command: "npm run dev",
+    url: "http://localhost:3000",
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+    env: {
+      // Throwaway database so runs never see each other's accounts.
+      HABIT_DB_PATH: ".next-e2e/e2e.db",
+    },
+  },
 });

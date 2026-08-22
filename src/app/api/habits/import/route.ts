@@ -1,0 +1,101 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getDb, upsertCheckin, upsertImportedHabit } from "@/lib/db";
+import { json, requireUser } from "@/lib/auth-server";
+
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Bulk import of a validated export bundle. Ids are preserved so restoring a
+ * backup merges faithfully instead of duplicating. Transactional: a bad row
+ * aborts the whole batch rather than half-applying.
+ */
+export async function POST(req: NextRequest) {
+  const { user, denial } = await requireUser(req);
+  if (denial) return denial;
+
+  const body = (await req.json().catch(() => ({}))) as {
+    habits?: unknown[];
+    checkins?: unknown[];
+  };
+  if (!Array.isArray(body.habits) || !Array.isArray(body.checkins)) {
+    return json({ error: "habits and checkins arrays required" }, 400);
+  }
+
+  const habits: Array<{
+    id: string;
+    name: string;
+    target_per_week: number;
+    colour: string;
+    sort_order: number;
+    archived: boolean;
+    created_at: string;
+  }> = [];
+  for (const raw of body.habits) {
+    const h = raw as Record<string, unknown>;
+    if (typeof h.id !== "string" || !ID.test(h.id) || h.id.startsWith("temp-")) {
+      return json({ error: "habit id invalid" }, 400);
+    }
+    if (typeof h.name !== "string" || !h.name.trim() || h.name.trim().length > 80) {
+      return json({ error: "habit name must be 1-80 characters" }, 400);
+    }
+    if (!Number.isInteger(h.target_per_week) || (h.target_per_week as number) < 1 || (h.target_per_week as number) > 7) {
+      return json({ error: "target_per_week must be 1-7" }, 400);
+    }
+    if (typeof h.colour !== "string" || !HEX.test(h.colour)) return json({ error: "colour hex" }, 400);
+    if (typeof h.sort_order !== "number" || !Number.isFinite(h.sort_order)) return json({ error: "sort_order number" }, 400);
+    if (typeof h.archived !== "boolean") return json({ error: "archived boolean" }, 400);
+    if (typeof h.created_at !== "string" || Number.isNaN(Date.parse(h.created_at))) {
+      return json({ error: "created_at ISO" }, 400);
+    }
+    habits.push({
+      id: h.id,
+      name: (h.name as string).trim(),
+      target_per_week: h.target_per_week as number,
+      colour: h.colour as string,
+      sort_order: h.sort_order as number,
+      archived: h.archived as boolean,
+      created_at: h.created_at as string,
+    });
+  }
+
+  const checkins: Array<{ habit_id: string; day: string; completed: boolean }> = [];
+  for (const raw of body.checkins) {
+    const c = raw as Record<string, unknown>;
+    if (typeof c.habit_id !== "string" || typeof c.day !== "string") {
+      return json({ error: "checkin habit_id/day required" }, 400);
+    }
+    if (!DAY.test(c.day) || typeof c.completed !== "boolean") {
+      return json({ error: "checkin day/completed invalid" }, 400);
+    }
+    checkins.push({ habit_id: c.habit_id as string, day: c.day as string, completed: c.completed as boolean });
+  }
+  const knownIds = new Set(habits.map((h) => h.id));
+  for (const c of checkins) {
+    if (!knownIds.has(c.habit_id)) return json({ error: `checkin references unknown habit ${c.habit_id}` }, 400);
+  }
+
+  let importedHabits = 0;
+  let importedCheckins = 0;
+
+  // The helper re-keys ids that another account already owns; track those
+  // remappings so the bundle's check-ins follow their habit.
+  const idMap = new Map<string, string>();
+
+  getDb().transaction(() => {
+    for (const h of habits) {
+      const effective = upsertImportedHabit(user.id, h);
+      if (effective.id !== h.id) idMap.set(h.id, effective.id);
+      importedHabits += 1;
+    }
+    for (const c of checkins) {
+      // Ownership derives from the just-imported habits; failures here can
+      // only mean the bundle referenced a habit that failed validation.
+      const habitId = idMap.get(c.habit_id) ?? c.habit_id;
+      if (upsertCheckin(user.id, { ...c, habit_id: habitId }) === "applied") importedCheckins += 1;
+    }
+  })();
+
+  return NextResponse.json({ ok: true, habits: importedHabits, checkins: importedCheckins });
+}

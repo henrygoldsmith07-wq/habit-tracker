@@ -94,3 +94,31 @@ describe("placeholder safety at the export/import boundary", () => {
     if (!result.ok) expect(result.error).toContain("placeholder");
   });
 });
+
+describe("schema backward compatibility (golden v1 fixture)", () => {
+  // A bundle exactly as the first release produced it. If this ever stops
+  // importing, old backups have silently become unreadable.
+  const GOLDEN_V1 = `{
+    "version": 1,
+    "exportedAt": "2025-07-01T08:00:00.000Z",
+    "userId": "u1",
+    "habits": [
+      { "id": "h1", "user_id": "u1", "name": "Morning pages", "target_per_week": 5, "colour": "#6366f1", "sort_order": 0, "archived": false, "created_at": "2025-06-15T07:30:00.000Z" }
+    ],
+    "checkins": [
+      { "id": "c1", "habit_id": "h1", "day": "2025-06-16", "completed": true, "created_at": "2025-06-16T08:05:00.000Z" },
+      { "id": "c2", "habit_id": "h1", "day": "2025-06-17", "completed": true, "created_at": "2025-06-17T08:01:00.000Z" }
+    ],
+    "settings": { "pulseOptIn": false }
+  }`;
+
+  it("a first-release backup still imports, byte for byte unchanged", () => {
+    const parsed = parseImportJSON(GOLDEN_V1);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.habits[0].name).toBe("Morning pages");
+      expect(parsed.data.checkins).toHaveLength(2);
+      expect(parsed.data.settings.pulseOptIn).toBe(false);
+    }
+  });
+});

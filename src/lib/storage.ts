@@ -27,6 +27,23 @@ const QUEUE_KEY = "habit-tracker-offline-queue-v1";
 export const MAX_WRITE_ATTEMPTS = 5;
 const CACHE_KEY = "habit-tracker-cache-v1";
 
+/**
+ * Heartbeat key bumped after every local data change. Other open tabs hear
+ * the `storage` event on it and re-sync — cross-tab staleness without any
+ * network dependency.
+ */
+export const DATA_CHANGED_KEY = "habit-tracker-data-changed-at";
+
+/** Signal other tabs (never this one — storage events don't fire locally). */
+export function notifyDataChanged(storage: Storage | null = safeStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(DATA_CHANGED_KEY, String(Date.now()));
+  } catch {
+    // Blocked storage loses tab-to-tab nudging only; the app itself continues.
+  }
+}
+
 export { QUEUE_KEY, CACHE_KEY };
 
 export function readQueue(storage: Storage | null = safeStorage()): QueuedWrite[] {

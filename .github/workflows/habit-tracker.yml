@@ -43,9 +43,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      # No Supabase env in CI by design: the specs assert the unconfigured
-      # app degrades to the setup screen instead of failing silently.
-      - run: npx playwright install --with-deps chromium
+      # Browser matrix: Chromium, Firefox and WebKit (mobile Safari runs on WebKit).
+      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e
       - uses: actions/upload-artifact@v4
         if: failure()
