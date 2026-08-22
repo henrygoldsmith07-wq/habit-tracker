@@ -5,6 +5,22 @@ import { isValidISODate } from "./date";
 export const EXPORT_SCHEMA_VERSION = 1;
 
 /**
+ * Rows safe to put in a durable backup. Offline placeholders (temp- ids)
+ * are optimistic guesses, not facts — exporting one would let an import
+ * elsewhere create a habit whose primary key is a placeholder forever.
+ */
+export function exportableRows(
+  habits: readonly DbHabit[],
+  checkins: readonly DbCheckin[],
+): { habits: DbHabit[]; checkins: DbCheckin[] } {
+  const ids = new Set(habits.filter((h) => !h.id.startsWith("temp-")).map((h) => h.id));
+  return {
+    habits: habits.filter((h) => ids.has(h.id)),
+    checkins: checkins.filter((c) => ids.has(c.habit_id)),
+  };
+}
+
+/**
  * Build a structured export containing habits, checkins, settings, version.
  * The export is the user's durable backup and import source.
  */
@@ -102,6 +118,7 @@ function validateHabit(h: unknown): string | null {
   if (typeof h !== "object" || h === null) return "must be object";
   const o = h as Record<string, unknown>;
   if (typeof o.id !== "string" || !o.id) return "id required";
+  if (o.id.startsWith("temp-")) return "id is an offline placeholder, not an importable fact";
   if (typeof o.name !== "string" || o.name.trim().length === 0 || o.name.trim().length > 80) return "name 1-80 chars";
   if (!Number.isInteger(o.target_per_week) || (o.target_per_week as number) < 1 || (o.target_per_week as number) > 7) return "target_per_week 1-7";
   if (typeof o.colour !== "string" || !isHexColor(o.colour)) return "colour hex";

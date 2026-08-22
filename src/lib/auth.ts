@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { AuthError, Session, User } from "@supabase/supabase-js";
-import { createClient } from "./supabaseClient";
+import { createClient, isSupabaseConfigured } from "./supabaseClient";
 
 export interface AuthState {
   user: User | null;
@@ -10,15 +10,25 @@ export interface AuthState {
   loading: boolean;
 }
 
+const notConfigured = {
+  data: { user: null as User | null, session: null as Session | null },
+  error: { message: "Supabase is not configured" } as AuthError,
+};
+
 export function useAuth(): AuthState & {
   signOut: () => Promise<{ error: AuthError | null }>;
   refresh: () => Promise<void>;
 } {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Nothing to load when unconfigured, so start settled instead of
+  // flipping state inside an effect.
+  const [loading, setLoading] = useState(isSupabaseConfigured);
 
   const refresh = useCallback(async () => {
+    // Without credentials there is no session to restore — the UI shows its
+    // setup notice instead. Creating a client here would throw.
+    if (!isSupabaseConfigured) return;
     const supabase = createClient();
     const { data } = await supabase.auth.getSession();
     setSession(data.session);
@@ -27,6 +37,7 @@ export function useAuth(): AuthState & {
   }, []);
 
   useEffect(() => {
+    if (!isSupabaseConfigured) return;
     const supabase = createClient();
     let mounted = true;
 
@@ -58,6 +69,7 @@ export function useAuth(): AuthState & {
   }, []);
 
   const signOut = useCallback(async () => {
+    if (!isSupabaseConfigured) return notConfigured;
     const supabase = createClient();
     return supabase.auth.signOut();
   }, []);
@@ -66,11 +78,13 @@ export function useAuth(): AuthState & {
 }
 
 export async function signInWithPassword(email: string, password: string) {
+  if (!isSupabaseConfigured) return notConfigured;
   const supabase = createClient();
   return supabase.auth.signInWithPassword({ email, password });
 }
 
 export async function signUpWithPassword(email: string, password: string) {
+  if (!isSupabaseConfigured) return notConfigured;
   const supabase = createClient();
   return supabase.auth.signUp({ email, password });
 }
@@ -84,8 +98,10 @@ export async function deleteAccount(): Promise<{ error: Error | null; habitsDele
     if (!res.ok) {
       return { error: new Error(body.error ?? `Delete failed: ${res.status}`) };
     }
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    if (isSupabaseConfigured) {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    }
     return { error: null, habitsDeleted: body.habitsDeleted, warning: body.warning };
   } catch (err) {
     return { error: err as Error };

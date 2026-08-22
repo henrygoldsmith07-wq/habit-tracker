@@ -56,7 +56,7 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
                   </span>
                   <span>{Math.round(view.rate7 * 100)}% last 7 days · best {view.best}</span>
                 </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`Weekly progress for ${view.name}`}>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${view.weekCount} of ${view.targetPerWeek} days this week`} aria-label={`Weekly progress for ${view.name}`}>
                   <div className="h-full rounded-full bg-success transition-all" style={{ width: `${pct}%` }} />
                 </div>
               </div>

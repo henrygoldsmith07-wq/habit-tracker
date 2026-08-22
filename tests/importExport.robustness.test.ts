@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_SCHEMA_VERSION, buildExport, parseImportJSON, validateImport } from "../src/lib/exportImport";
+import { EXPORT_SCHEMA_VERSION, buildExport, exportableRows, parseImportJSON, validateImport } from "../src/lib/exportImport";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 const habit: DbHabit = {
@@ -71,5 +71,26 @@ describe("import/export robustness", () => {
     const parsed = JSON.parse(raw) as { checkins: unknown[] };
     parsed.checkins.push(checkin("c2", "2025-07-04"));
     expect(validateImport(parsed).ok).toBe(false);
+  });
+});
+
+describe("placeholder safety at the export/import boundary", () => {
+  it("exportableRows drops offline placeholders and their orphaned checkins", () => {
+    const temp = { ...habit, id: "temp-123" };
+    const real = { ...habit, id: "h-real", name: "Real" };
+    const rows: DbCheckin[] = [
+      { ...checkin("c1", "2025-07-04"), habit_id: "temp-123" },
+      { ...checkin("c2", "2025-07-05"), habit_id: "h-real" },
+    ];
+    const clean = exportableRows([temp, real], rows);
+    expect(clean.habits.map((h) => h.id)).toEqual(["h-real"]);
+    expect(clean.checkins.map((c) => c.id)).toEqual(["c2"]);
+  });
+
+  it("refuses to import a placeholder id as a real fact", () => {
+    const exp = buildExport({ habits: [{ ...habit, id: "temp-9" }], checkins: [], pulseOptIn: false });
+    const result = validateImport(exp);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("placeholder");
   });
 });

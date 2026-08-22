@@ -3,7 +3,12 @@ import { createClient } from "@/lib/supabaseServer";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 
 export async function DELETE() {
-  const supabase = await createClient();
+  let supabase;
+  try {
+    supabase = await createClient();
+  } catch {
+    return NextResponse.json({ error: "Supabase is not configured" }, { status: 503 });
+  }
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -48,7 +53,12 @@ export async function DELETE() {
 }
 
 export async function GET() {
-  const supabase = await createClient();
+  let supabase;
+  try {
+    supabase = await createClient();
+  } catch {
+    return NextResponse.json({ error: "Supabase is not configured" }, { status: 503 });
+  }
   const {
     data: { user },
   } = await supabase.auth.getUser();

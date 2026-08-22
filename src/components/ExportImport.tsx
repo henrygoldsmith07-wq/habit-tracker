@@ -2,11 +2,12 @@
 
 import { useRef, useState } from "react";
 import { serializeExport } from "@/lib/exportImport";
+import { todayISO } from "@/lib/date";
 import type { HabitExportV1 } from "@/lib/types";
 
 interface Props {
   exportData: () => Promise<HabitExportV1>;
-  importData: (json: string) => Promise<{ ok: boolean; error?: string }>;
+  importData: (json: string) => Promise<{ ok: boolean; habits?: number; checkins?: number; error?: string }>;
 }
 
 export function ExportImport({ exportData, importData }: Props) {
@@ -19,7 +20,8 @@ export function ExportImport({ exportData, importData }: Props) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `habit-export-${data.exportedAt.slice(0, 10)}.json`;
+    // Named by the local calendar day — the same unit the log itself uses.
+    a.download = `habit-export-${todayISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     setStatus(`Exported ${data.habits.length} habits, ${data.checkins.length} check-ins (v${data.version})`);
@@ -30,8 +32,15 @@ export function ExportImport({ exportData, importData }: Props) {
     if (!file) return;
     const text = await file.text();
     const result = await importData(text);
-    if (result.ok) setStatus("Import successful — data merged.");
-    else setStatus(`Import failed: ${result.error}`);
+    if (result.ok) {
+      setStatus(
+        `Import successful — ${result.habits ?? 0} habit${result.habits === 1 ? "" : "s"}, ${
+          result.checkins ?? 0
+        } check-in${result.checkins === 1 ? "" : "s"} merged.`,
+      );
+    } else {
+      setStatus(`Import failed: ${result.error}`);
+    }
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -48,7 +57,7 @@ export function ExportImport({ exportData, importData }: Props) {
           <input ref={fileRef} type="file" accept="application/json" onChange={doImport} className="hidden" />
         </label>
       </div>
-      {status ? <p className="mt-2 text-xs text-ink2">{status}</p> : null}
+      {status ? <p role="status" className="mt-2 text-xs text-ink2">{status}</p> : null}
     </section>
   );
 }

@@ -5,7 +5,16 @@ import { supabaseEnv } from "./env";
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
-  const { url, anonKey } = supabaseEnv();
+  // Without credentials the app must still serve its pages — the UI renders
+  // a setup notice instead of data. Session refresh simply does not happen.
+  let url: string;
+  let anonKey: string;
+  try {
+    ({ url, anonKey } = supabaseEnv());
+  } catch {
+    return supabaseResponse;
+  }
+
   const supabase = createServerClient(url, anonKey, {
     cookies: {
       getAll() {

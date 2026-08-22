@@ -92,6 +92,7 @@ describe("security self-audit", () => {
     assert.ok(config.includes("X-Content-Type-Options"), "missing nosniff header");
     assert.ok(config.includes("X-Frame-Options"), "missing frame denial");
     assert.ok(config.includes("Referrer-Policy"), "missing referrer policy");
+    assert.ok(config.includes("Content-Security-Policy-Report-Only"), "missing report-only CSP");
   });
 
   test("middleware refreshes session cookies", () => {

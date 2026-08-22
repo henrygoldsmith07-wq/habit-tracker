@@ -66,7 +66,7 @@ export default function Home() {
             <p className="max-w-sm text-ink2">Sign in to track your habits. Each account is isolated — RLS is the boundary.</p>
           </div>
           <AuthForm />
-          <SetupNotice />
+          {!isSupabaseConfigured ? <SetupNotice /> : null}
         </main>
       </div>
     );
@@ -105,9 +105,9 @@ export default function Home() {
         <div className="mb-4 flex flex-col gap-2">
           <AccountBar />
           {data.isOffline ? (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">Offline — changes queued ({data.queueSize} pending). Will sync on reconnect without duplicates.</p>
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">Offline — changes queued ({data.queueSize} pending). Will sync on reconnect without duplicates.</p>
           ) : data.queueSize > 0 ? (
-            <p className="rounded-lg border border-line bg-surface p-2 text-xs text-ink3">
+            <p role="status" className="rounded-lg border border-line bg-surface p-2 text-xs text-ink3">
               {data.queueSize} queued change{data.queueSize === 1 ? "" : "s"} — <button type="button" onClick={() => void data.flushQueue()} className="underline">retry now</button>
             </p>
           ) : null}

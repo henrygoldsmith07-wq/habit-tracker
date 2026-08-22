@@ -22,7 +22,7 @@ import {
 } from "./mirror";
 import { dropQueuedForCheckin, dropQueuedForHabit, enqueue, readQueue } from "./storage";
 import { runSyncQueue, type SyncAdapter } from "./sync";
-import { buildExport, parseImportJSON } from "./exportImport";
+import { buildExport, exportableRows, parseImportJSON } from "./exportImport";
 import type { DbCheckin, DbHabit } from "./types";
 
 export { isSupabaseConfigured };
@@ -82,6 +82,12 @@ function isPermanentDbError(error: { code?: string | null; message?: string }): 
   return status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
+// Monotonic sequence so a slow earlier fetch can never overwrite the results
+// of a newer one (rapid refresh/toggle races). Module-level because exactly
+// one data hook instance drives the page, and a plain counter keeps the
+// memoized callback free of ref mutations the React Compiler cannot carry.
+let refreshSequence = 0;
+
 export function useHabitData() {
   const [habits, setHabits] = useState<DbHabit[] | null>(null);
   const [checkinRows, setCheckinRows] = useState<DbCheckin[]>([]);
@@ -109,18 +115,14 @@ export function useHabitData() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Monotonic sequence so a slow earlier fetch can never overwrite the
-  // results of a newer one (rapid refresh/toggle races).
-  const refreshSeq = useRef(0);
-
   const refresh = useCallback(async () => {
     const client = getSupabase();
     if (!client) return;
-    const seq = ++refreshSeq.current;
+    const seq = ++refreshSequence;
     // Ensure we have a session; if not, clear data so no cross-user leak via cache.
     const { data: sessionData } = await client.auth.getSession();
     if (!sessionData.session) {
-      if (seq !== refreshSeq.current) return;
+      if (seq !== refreshSequence) return;
       setHabits([]);
       setCheckinRows([]);
       setCheckins(new Map());
@@ -130,7 +132,7 @@ export function useHabitData() {
       client.from("habits").select("*").order("sort_order", { ascending: true }),
       client.from("checkins").select("*").order("day", { ascending: true }),
     ]);
-    if (seq !== refreshSeq.current) return;
+    if (seq !== refreshSequence) return;
     if (habitResult.error) {
       setError(habitResult.error.message);
       return;
@@ -155,6 +157,10 @@ export function useHabitData() {
     const client = getSupabase();
     if (!client) return;
     if (!isOnline()) return;
+    // Never replay without a live session: every write would fail with 401,
+    // burning retries until the poison cap discards the user's queued edits.
+    const { data: sessionData } = await client.auth.getSession();
+    if (!sessionData.session) return;
     const adapter: SyncAdapter = {
       async upsertCheckin(p) {
         const { error } = await client
@@ -193,7 +199,7 @@ export function useHabitData() {
 
   // Track online/offline and auto-replay queue on reconnect. Also flush once
   // on mount: a queue written offline in a previous session must not sit idle
-  // until the next offline→online transition.
+  // until the next offlineâ†’online transition.
   useEffect(() => {
     const onOnline = () => {
       setIsOffline(false);
@@ -215,8 +221,19 @@ export function useHabitData() {
 
   useEffect(() => {
     // Initial load: the one legitimate sync fetch in an effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
+  }, [refresh]);
+
+  // A tab reopened the next morning must show the new day and fresh data
+  // immediately — background timers fire late, so re-derive on focus too.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      setToday(todayISO());
+      void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
   // React to sign-in/out instead of relying on full page reloads: the auth
@@ -247,6 +264,10 @@ export function useHabitData() {
     if (readPulseOptIn()) writeLocalMirror(buildLocalMirror(habits, checkinRows, today));
     else clearLocalMirror();
   }, [habits, checkinRows, pulseOptIn, today]);
+
+  // One network op at a time per habit-day: rapid ✓→✗ taps must resolve in
+  // tap order, or a slow earlier upsert could resurrect a just-deleted row.
+  const pendingToggles = useRef(new Map<string, Promise<void>>());
 
   const setPulseOptIn = useCallback((enabled: boolean) => {
     writePulseOptIn(enabled);
@@ -281,35 +302,46 @@ export function useHabitData() {
         return;
       }
 
-      if (completed) {
-        const { error } = await client.from("checkins").upsert({ habit_id: habitId, day, completed: true }, { onConflict: "habit_id,day" });
-        if (error) {
-          // Queue on failure for retry (e.g., transient network).
-          enqueue({ kind: "upsert_checkin", payload: { habit_id: habitId, day, completed: true } });
-          setQueueSize(readQueue().length);
-          setError(error.message);
-          await refresh();
+      // Serialize per habit-day so rapid taps resolve in tap order.
+      const key = `${habitId}:${day}`;
+      const previous = pendingToggles.current.get(key) ?? Promise.resolve();
+      const task = previous.catch(() => {}).then(async () => {
+        if (completed) {
+          const { error } = await client.from("checkins").upsert({ habit_id: habitId, day, completed: true }, { onConflict: "habit_id,day" });
+          if (error) {
+            // Queue on failure for retry (e.g., transient network).
+            enqueue({ kind: "upsert_checkin", payload: { habit_id: habitId, day, completed: true } });
+            setQueueSize(readQueue().length);
+            setError(error.message);
+            await refresh();
+          } else {
+            // Direct write supersedes stale offline edits of the same day.
+            dropQueuedForCheckin(habitId, day);
+            setQueueSize(readQueue().length);
+            setNotice(null);
+            setError(null);
+          }
         } else {
-          // Direct write supersedes stale offline edits of the same day.
-          dropQueuedForCheckin(habitId, day);
-          setQueueSize(readQueue().length);
-          setNotice(null);
-          setError(null);
+          const { error } = await client.from("checkins").delete().eq("habit_id", habitId).eq("day", day);
+          if (error) {
+            enqueue({ kind: "delete_checkin", payload: { habit_id: habitId, day } });
+            setQueueSize(readQueue().length);
+            setError(error.message);
+            await refresh();
+          } else {
+            // This direct write supersedes any stale offline edit of the same
+            // day; purging keeps replay from overwriting the newer decision.
+            dropQueuedForCheckin(habitId, day);
+            setQueueSize(readQueue().length);
+            setError(null);
+          }
         }
-      } else {
-        const { error } = await client.from("checkins").delete().eq("habit_id", habitId).eq("day", day);
-        if (error) {
-          enqueue({ kind: "delete_checkin", payload: { habit_id: habitId, day } });
-          setQueueSize(readQueue().length);
-          setError(error.message);
-          await refresh();
-        } else {
-          // This direct write supersedes any stale offline edit of the same
-          // day; purging keeps replay from overwriting the newer decision.
-          dropQueuedForCheckin(habitId, day);
-          setQueueSize(readQueue().length);
-          setError(null);
-        }
+      });
+      pendingToggles.current.set(key, task);
+      try {
+        await task;
+      } finally {
+        if (pendingToggles.current.get(key) === task) pendingToggles.current.delete(key);
       }
     },
     [refresh],
@@ -456,7 +488,9 @@ export function useHabitData() {
     const client = getSupabase();
     // getSession reads the local session without a network roundtrip.
     const userId = client ? (await client.auth.getSession()).data.session?.user.id ?? null : null;
-    return buildExport({ habits: habits ?? [], checkins: checkinRows, pulseOptIn, userId });
+    // Placeholders are not facts; they must never reach a durable backup.
+    const clean = exportableRows(habits ?? [], checkinRows);
+    return buildExport({ habits: clean.habits, checkins: clean.checkins, pulseOptIn, userId });
   }, [habits, checkinRows, pulseOptIn]);
 
   const importData = useCallback(
@@ -506,8 +540,17 @@ export function useHabitData() {
       }
       writePulseOptIn(parsed.data.settings.pulseOptIn);
       setPulseOptInState(parsed.data.settings.pulseOptIn);
+      // The import is now the authoritative state for these ids: stale
+      // offline edits of them must not replay over it (same conflict rule
+      // as direct online writes).
+      for (const h of parsed.data.habits) dropQueuedForHabit(h.id);
+      setQueueSize(readQueue().length);
       await refresh();
-      return { ok: true as const };
+      return {
+        ok: true as const,
+        habits: parsed.data.habits.length,
+        checkins: parsed.data.checkins.length,
+      };
     },
     [refresh],
   );

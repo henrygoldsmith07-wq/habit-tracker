@@ -12,3 +12,11 @@ coverage/
 *.local
 .DS_Store
 Thumbs.db
+
+# Playwright
+test-results/
+playwright-report/
+
+# Local tooling output
+*.log
+tsconfig.tsbuildinfo
