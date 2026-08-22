@@ -1,7 +1,7 @@
 node_modules/
 .next/
 .next-authed/
-data/
+/data/
 dist/
 build/
 out/
