@@ -43,9 +43,9 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
                 <span className="truncate font-medium">{view.name}</span>
-                {view.streak > 0 ? (
+                {view.weekStreak > 0 ? (
                   <span className="rounded-full bg-successsoft px-2 py-0.5 text-xs font-medium text-success">
-                    {view.streak} day{view.streak === 1 ? "" : "s"}
+                    {view.weekStreak} week streak{view.weekStreak === 1 ? "" : "s"}
                   </span>
                 ) : null}
               </div>
@@ -54,7 +54,7 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
                   <span>
                     {view.weekCount}/{view.targetPerWeek} this week
                   </span>
-                  <span>{Math.round(view.rate7 * 100)}% last 7 days · best {view.best}</span>
+                  <span>{Math.round(view.rate7 * 100)}% last 7 days · best {view.bestWeekStreak} wk</span>
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${view.weekCount} of ${view.targetPerWeek} days this week`} aria-label={`Weekly progress for ${view.name}`}>
                   <div className="h-full rounded-full bg-success transition-all" style={{ width: `${pct}%` }} />

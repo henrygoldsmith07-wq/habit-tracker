@@ -74,6 +74,51 @@ export function weekCounts(
   return [...counts.entries()].map(([weekStart, count]) => ({ weekStart, count }));
 }
 
+/**
+ * Streak of WEEKS meeting the weekly target — the metric that matches the
+ * product philosophy. A 3×/week habit can finally carry a streak: every week
+ * where the count reaches the target extends it, regardless of which days.
+ *
+ * Grace mirrors the daily rule: the CURRENT week is alive until it ends, so
+ * an unmet current week doesn't break the run — it just isn't counted yet.
+ */
+export function weeklyStreak(
+  completedDays: readonly string[],
+  targetPerWeek: number,
+  today: string,
+): { current: number; best: number } {
+  const needed = Math.max(1, Math.min(7, targetPerWeek));
+  const perWeek = new Map<string, number>();
+  for (const day of completedDays) {
+    const ws = startOfWeekISO(day);
+    perWeek.set(ws, (perWeek.get(ws) ?? 0) + 1);
+  }
+  if (perWeek.size === 0) return { current: 0, best: 0 };
+
+  const currentWeek = startOfWeekISO(today);
+  const earliest = [...perWeek.keys()].sort()[0];
+  const met: boolean[] = [];
+  for (let ws = startOfWeekISO(earliest); ws <= currentWeek; ws = addDays(ws, 7)) {
+    met.push((perWeek.get(ws) ?? 0) >= needed);
+  }
+
+  let best = 0;
+  let run = 0;
+  for (const m of met) {
+    run = m ? run + 1 : 0;
+    if (run > best) best = run;
+  }
+
+  let i = met.length - 1;
+  if (i >= 0 && !met[i]) i -= 1; // current week still in progress — grace
+  let current = 0;
+  while (i >= 0 && met[i]) {
+    current += 1;
+    i -= 1;
+  }
+  return { current, best };
+}
+
 function runBackwards(done: Set<string>, end: string): number {
   let run = 0;
   let cursor = end;

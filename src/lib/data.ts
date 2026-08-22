@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { msUntilNextLocalMidnight, todayISO } from "./date";
-import { bestStreak, completionRate, currentStreak, weekCounts } from "./streaks";
+import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "./streaks";
 import {
   buildLocalMirror,
   clearLocalMirror,
@@ -45,6 +45,8 @@ export interface HabitView {
   doneToday: boolean;
   streak: number;
   best: number;
+  weekStreak: number;
+  bestWeekStreak: number;
   weekCount: number;
   rate7: number;
   weeks: { weekStart: string; count: number }[];
@@ -532,6 +534,7 @@ export function useHabitData() {
       const completedDays = checkins.get(habit.id) ?? new Set<string>();
       const done = [...completedDays];
       const weekCount = weekCounts(done, today, 1)[0]?.count ?? 0;
+      const wk = weeklyStreak(done, habit.target_per_week, today);
       return {
         id: habit.id,
         name: habit.name,
@@ -544,6 +547,8 @@ export function useHabitData() {
         doneToday: completedDays.has(today),
         streak: currentStreak(done, today),
         best: bestStreak(done),
+        weekStreak: wk.current,
+        bestWeekStreak: wk.best,
         weekCount,
         rate7: completionRate(done, 7, today),
         weeks: weekCounts(done, today, HISTORY_WEEKS),
