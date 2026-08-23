@@ -42,19 +42,48 @@ export interface CheckinRow {
   created_at: string;
 }
 
-const DB_PATH = process.env.HABIT_DB_PATH ?? path.join(process.cwd(), "data", "habit.db");
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+function dbPath(): string {
+  return process.env.HABIT_DB_PATH ?? path.join(process.cwd(), "data", "habit.db");
+}
 
 declare global {
   var __habitDb: Database.Database | undefined;
 }
 
+/**
+ * Raised when the database file cannot be opened at all — a read-only or
+ * ephemeral filesystem being the usual cause. Routes translate this into a
+ * 503 with an actionable message instead of an opaque 500, so a broken
+ * deployment says what is wrong rather than silently refusing every login.
+ */
+export class DatabaseUnavailableError extends Error {
+  constructor(readonly path: string, readonly cause: unknown) {
+    super(
+      `Cannot open the habit database at ${path}. The directory must exist and be ` +
+        `writable by the server process; set HABIT_DB_PATH to a writable location. ` +
+        `Note that serverless platforms provide no durable filesystem — this app ` +
+        `needs a long-lived Node process.`,
+    );
+    this.name = "DatabaseUnavailableError";
+  }
+}
+
 function open(): Database.Database {
   if (globalThis.__habitDb) return globalThis.__habitDb;
-  const conn = new Database(DB_PATH);
-  conn.pragma("journal_mode = WAL");
-  conn.pragma("foreign_keys = ON");
-  migrate(conn);
+  const file = dbPath();
+  let conn: Database.Database;
+  try {
+    // Creating the directory belongs here, not at module scope: importing this
+    // module (a build's page-data collection does exactly that) must not touch
+    // the filesystem or grab the database lock.
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    conn = new Database(file);
+    conn.pragma("journal_mode = WAL");
+    conn.pragma("foreign_keys = ON");
+    migrate(conn);
+  } catch (err) {
+    throw new DatabaseUnavailableError(file, err);
+  }
   globalThis.__habitDb = conn;
   return conn;
 }
