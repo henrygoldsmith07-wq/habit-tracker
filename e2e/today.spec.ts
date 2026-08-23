@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { addHabitViaUi, signUp } from "./helpers";
+import { addHabitViaUi, gotoApp, signUp } from "./helpers";
 
 test.describe("authenticated Today tab", () => {
   test("signing up lands on the app and lists a habit end to end", async ({ page }) => {
     await signUp(page);
-    await page.goto("/");
+    await gotoApp(page);
     await expect(page.getByText(/Signed in as/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Habit" })).toBeVisible();
 
@@ -18,7 +18,7 @@ test.describe("authenticated Today tab", () => {
 
   test("toggling a day persists through the network round trip", async ({ page }) => {
     await signUp(page);
-    await page.goto("/");
+    await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
     await page.getByRole("button", { name: "Today" }).click();
 
@@ -32,7 +32,7 @@ test.describe("authenticated Today tab", () => {
 
   test("untoggling removes the completion", async ({ page }) => {
     await signUp(page);
-    await page.goto("/");
+    await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
     await page.getByRole("button", { name: "Today" }).click();
 
@@ -46,7 +46,7 @@ test.describe("authenticated Today tab", () => {
   test("no serious or critical axe violations on the working app", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "a11y scanned once per suite");
     await signUp(page);
-    await page.goto("/");
+    await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
     const { AxeBuilder } = await import("@axe-core/playwright");
     const results = await new AxeBuilder({ page }).analyze();

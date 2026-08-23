@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signUp } from "./helpers";
+import { gotoApp, signUp } from "./helpers";
 
 test.describe("offline replay", () => {
   test("a toggle made offline queues, then replays on reconnect without loss", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "network simulation runs once");
     await signUp(page);
-    await page.goto("/");
+    await gotoApp(page);
     // Seed one habit through the real Manage flow.
     await page.getByRole("button", { name: "Manage" }).click();
     await page.locator("#habit-name").fill("Run");
@@ -38,7 +38,7 @@ test.describe("multi-tab consistency", () => {
 
     // One account, two tabs: signup sets a context-wide session cookie.
     await signUp(pageA);
-    await pageA.goto("/");
+    await gotoApp(pageA);
     await pageA.getByRole("button", { name: "Manage" }).click();
     await pageA.locator("#habit-name").fill("Read 20 pages");
     await pageA.getByRole("button", { name: "Add habit" }).click();
@@ -46,7 +46,7 @@ test.describe("multi-tab consistency", () => {
     await pageA.getByRole("button", { name: "Today" }).click();
 
     const pageB = await context.newPage();
-    await pageB.goto("/");
+    await gotoApp(pageB);
     await expect(pageB.getByText("Read 20 pages")).toBeVisible({ timeout: 10_000 });
 
     // Toggle in tab A…
