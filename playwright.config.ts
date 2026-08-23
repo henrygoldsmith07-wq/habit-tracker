@@ -2,8 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * E2E against the real backend: the webServer boots Next.js with its own
- * throwaway SQLite database, and specs drive genuine signup → habits →
- * offline-replay flows through the actual route handlers. No mocks.
+ * throwaway in-process Postgres (PGlite), and specs drive genuine signup →
+ * habits → offline-replay flows through the actual route handlers. No mocks.
  *
  * Browser matrix covers Chromium/Firefox/WebKit plus mobile Safari
  * (WebKit engine) and Android Chrome (Blink) device profiles.
