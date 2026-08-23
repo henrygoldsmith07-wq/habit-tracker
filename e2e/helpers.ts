@@ -10,6 +10,19 @@ import { expect, type Page } from "@playwright/test";
 
 const PASSWORD = "e2e-password-123";
 
+/**
+ * Navigate and wait until the app is actually interactive: useAuth fires
+ * /api/me from its first effect, so that response proves hydration finished
+ * and React handlers are attached — WebKit in particular clicks faster than
+ * some hydrations complete.
+ */
+export async function gotoApp(page: Page): Promise<void> {
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/me"), { timeout: 30_000 }).catch(() => undefined),
+    page.goto("/"),
+  ]);
+}
+
 export async function signUp(page: Page): Promise<string> {
   const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@test.local`;
   const res = await page.request.post("/api/auth/signup", {

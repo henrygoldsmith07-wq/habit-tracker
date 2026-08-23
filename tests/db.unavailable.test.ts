@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 // Deliberately points at nothing: this file asserts what happens when the
 // database CANNOT be opened, and that merely importing the module is harmless.
-const UNUSABLE = path.join("/proc/version", "data", "habit.db"); // a file, not a directory
+// A regular FILE blocks the parent directory on every platform.
+const scratch = mkdtempSync(path.join(tmpdir(), "habit-unavailable-"));
+const blocker = path.join(scratch, "blocker");
+writeFileSync(blocker, "not a directory");
+const UNUSABLE = path.join(blocker, "nested", "habit.db");
 
 process.env.HABIT_DB_PATH = UNUSABLE;
 
@@ -13,6 +17,7 @@ const { DatabaseUnavailableError, findUserByEmail, getDb } = await import("../sr
 
 afterEach(() => {
   globalThis.__habitDb = undefined;
+  process.env.HABIT_DB_PATH = UNUSABLE;
 });
 
 describe("database availability", () => {
