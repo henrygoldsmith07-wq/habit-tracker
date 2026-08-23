@@ -32,8 +32,9 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
-      // Throwaway database so runs never see each other's accounts.
-      HABIT_DB_PATH: ".next-e2e/e2e.db",
+      // Throwaway PGlite directory so runs never see each other's accounts.
+      // No DATABASE_URL here on purpose: E2E must never touch a real database.
+      HABIT_DB_PATH: ".next-e2e/pgdata",
     },
   },
 });

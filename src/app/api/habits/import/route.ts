@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getDb, upsertCheckin, upsertImportedHabit } from "@/lib/db";
+import { upsertCheckin, upsertImportedHabit, withTransaction } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -83,9 +83,9 @@ export async function POST(req: NextRequest) {
   // remappings so the bundle's check-ins follow their habit.
   const idMap = new Map<string, string>();
 
-  getDb().transaction(() => {
+  await withTransaction(async (tx) => {
     for (const h of habits) {
-      const effective = upsertImportedHabit(user.id, h);
+      const effective = await upsertImportedHabit(user.id, h, tx);
       if (effective.id !== h.id) idMap.set(h.id, effective.id);
       importedHabits += 1;
     }
@@ -93,9 +93,11 @@ export async function POST(req: NextRequest) {
       // Ownership derives from the just-imported habits; failures here can
       // only mean the bundle referenced a habit that failed validation.
       const habitId = idMap.get(c.habit_id) ?? c.habit_id;
-      if (upsertCheckin(user.id, { ...c, habit_id: habitId }) === "applied") importedCheckins += 1;
+      if ((await upsertCheckin(user.id, { ...c, habit_id: habitId }, tx)) === "applied") {
+        importedCheckins += 1;
+      }
     }
-  })();
+  });
 
   return NextResponse.json({ ok: true, habits: importedHabits, checkins: importedCheckins });
 }

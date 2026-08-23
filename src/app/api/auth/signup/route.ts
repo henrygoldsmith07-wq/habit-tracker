@@ -14,10 +14,10 @@ export async function POST(req: NextRequest) {
 
   const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string };
   try {
-    const result = registerUser(body.email ?? "", body.password ?? "");
+    const result = await registerUser(body.email ?? "", body.password ?? "");
     if (result.error || !result.user) return json({ error: result.error ?? "Signup failed" }, 400);
 
-    const { token, maxAge } = issueSession(result.user.id);
+    const { token, maxAge } = await issueSession(result.user.id);
     const response = NextResponse.json({ user: { id: result.user.id, email: result.user.email } });
     setSessionCookie(response, token, maxAge);
     return response;

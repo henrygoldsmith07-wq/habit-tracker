@@ -14,10 +14,10 @@ export async function POST(req: NextRequest) {
 
   const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string };
   try {
-    const user = authenticate(body.email ?? "", body.password ?? "");
+    const user = await authenticate(body.email ?? "", body.password ?? "");
     if (!user) return json({ error: "Invalid email or password" }, 401);
 
-    const { token, maxAge } = issueSession(user.id);
+    const { token, maxAge } = await issueSession(user.id);
     const response = NextResponse.json({ user: { id: user.id, email: user.email } });
     setSessionCookie(response, token, maxAge);
     return response;

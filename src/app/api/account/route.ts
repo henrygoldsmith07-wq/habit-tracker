@@ -8,6 +8,6 @@ export async function DELETE(req: NextRequest) {
 
   // Habits and their check-ins cascade; sessions die with the user. The
   // verified count is reported rather than assumed.
-  const habitsDeleted = deleteUserCascade(user.id);
+  const habitsDeleted = await deleteUserCascade(user.id);
   return json({ ok: true, habitsDeleted });
 }

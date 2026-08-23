@@ -29,26 +29,49 @@ it happened. So Habit:
 One small server, no platform dependency:
 
 - **Next.js route handlers are the backend** (`src/app/api/*`) — auth, data,
-  account deletion. No external service calls at runtime.
-- **SQLite via better-sqlite3**, stored at `data/habit.db` (WAL mode) by
-  default; move it with `HABIT_DB_PATH`. The schema is created on first run.
+  account deletion.
+- **Postgres**, reached over `DATABASE_URL`. With no `DATABASE_URL` the app
+  runs [PGlite](https://pglite.dev) — Postgres compiled to WASM — in-process,
+  so local development and the test suite need no database service at all.
+  Same SQL either way.
 - **First-party auth**: email + password hashed with salted scrypt; sessions
   are opaque 32-byte tokens in httpOnly `SameSite=Lax` cookies — only their
   SHA-256 is stored server-side. Every data query is scoped by the session's
-  user id in SQL (the RLS replacement), and credential endpoints are rate
-  limited.
-- **Hosting**: needs a long-lived Node process (VPS/Fly/Railway/a plain
-  `npm run build && npm start`). Serverless platforms wipe SQLite files
-  between requests — don't deploy there without moving the database first.
+  user id in SQL, and credential endpoints are rate limited. No auth provider,
+  no SDK: Postgres is storage, nothing more.
+- **Hosting**: anywhere, including serverless. `DATABASE_URL` is what makes
+  that work — the filesystem on Vercel and friends is read-only and wiped
+  between invocations, so the PGlite fallback is for development only.
 
 ## Running it
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000 — creates ./data/habit.db
+npm run dev          # http://localhost:3000 — creates ./data/pgdata
 ```
 
-Create an account from the sign-in screen. That's the whole setup.
+Create an account from the sign-in screen. That's the whole setup: with no
+`DATABASE_URL`, the app boots its own Postgres in-process.
+
+### Deploying
+
+Set **`DATABASE_URL`** in the host's environment. Nothing else is required.
+
+On Supabase, use the **transaction pooler** string (port 6543), not the
+direct 5432 one — serverless opens far more connections than a Postgres
+server will accept, and the pooler is what absorbs that:
+
+```
+postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres
+```
+
+Apply `supabase/migrations/0001_initial_schema.sql` once to create the schema.
+The app never creates tables against a real `DATABASE_URL` — schema changes
+are deliberate migrations, not a side effect of a request.
+
+Without `DATABASE_URL` a serverless deployment will appear to work and then
+lose every account between requests, because the fallback database lives on a
+filesystem the platform discards.
 
 ## Scheduling semantics
 
@@ -90,9 +113,11 @@ npm run e2e            # Playwright across Chromium/Firefox/WebKit + mobile prof
 Unit tests cover streak/week semantics, DST-safe date maths and clock
 rollover, the offline replay engine, storage corruption recovery, the versioned
 Pulse mirror contract, import/export robustness, backend data isolation
-(cross-user access attempts through the query layer), and auth primitives.
-E2E drives the real app end-to-end — signup, check-ins, offline replay,
-multi-tab sync — against a throwaway SQLite database.
+(cross-user access attempts through the query layer), auth primitives, and the
+behaviour of an unreachable database. Everything touching the backend runs
+against in-process PGlite, so the suite needs no database service and can
+never reach a real one. E2E drives the real app end-to-end — signup,
+check-ins, offline replay, multi-tab sync — against a throwaway database.
 
 ## Scripts
 

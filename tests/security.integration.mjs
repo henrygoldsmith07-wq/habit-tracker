@@ -43,7 +43,7 @@ describe("security self-audit", () => {
   test("session tokens are random, stored only as SHA-256, and expire", () => {
     assert.match(authServer, /randomBytes\(32\)/, "token entropy missing");
     assert.match(authServer, /createHash\("sha256"\)/, "tokens must be stored hashed");
-    assert.match(authServer, /expires_at > \?/, "expiry must be enforced at query time");
+    assert.match(authServer, /expires_at > \$\d/, "expiry must be enforced at query time");
   });
 
   test("session cookie is httpOnly, SameSite=Lax, Secure in production", () => {
@@ -53,10 +53,15 @@ describe("security self-audit", () => {
   });
 
   test("every habit/checkin query is scoped by owner — no unscoped access path", () => {
-    const scoped = (dbSource.match(/user_id = \?/g) ?? []).length;
+    const scoped = (dbSource.match(/user_id = \$\d/g) ?? []).length;
     assert.ok(scoped >= 5, `expected owner-scoped predicates throughout db.ts, found ${scoped}`);
     // Ownership for checkins derives from the parent habit.
-    assert.match(dbSource, /join habits h on h\.id = c\.habit_id where h\.user_id = \?/);
+    assert.match(dbSource, /join habits h on h\.id = c\.habit_id where h\.user_id = \$\d/);
+    // Every parameter is bound, never interpolated: no string-built SQL.
+    assert.ok(
+      !/\$\{[^}]*\}[^`]*\b(from|into|where|values)\b/i.test(dbSource),
+      "SQL must be parameterised, never interpolated",
+    );
     // Cross-tenant imports get re-keyed under a fresh id — never hijacked.
     assert.match(dbSource, /findHabitByIdGlobal/);
     assert.match(dbSource, /re-keyed under a fresh id/);
@@ -83,15 +88,23 @@ describe("security self-audit", () => {
 
   test("account deletion verifies what it removed instead of assuming", () => {
     const dbLayer = read("src/lib/db.ts");
-    assert.match(dbLayer, /delete from habits where user_id = \?/);
+    assert.match(dbLayer, /delete from habits where user_id = \$\d returning id/);
     const route = read("src/app/api/account/route.ts");
     assert.match(route, /habitsDeleted/, "the verified count must be reported to the caller");
   });
 
-  test("no supabase remnants anywhere in app source", () => {
-    for (const file of ["src/lib/data.ts", "src/lib/auth.ts", "src/lib/db.ts"]) {
-      assert.ok(!/supabase/i.test(read(file).replace(/replaces Supabase RLS/g, "")), `${file} references supabase`);
+  // Supabase may HOST the Postgres database, but no Supabase SDK may run in
+  // this app: auth is first-party, and no publishable/anon key client may
+  // ever touch habit data. A connection string is not an SDK.
+  test("no supabase sdk client anywhere in app source", () => {
+    for (const file of ["src/lib/data.ts", "src/lib/auth.ts", "src/lib/db.ts", "src/lib/auth-server.ts"]) {
+      const src = read(file);
+      assert.ok(!/@supabase\//.test(src), `${file} must not import a Supabase SDK`);
+      assert.ok(!/createClient\s*\(/.test(src), `${file} must not construct a Supabase client`);
+      assert.ok(!/SUPABASE_(URL|ANON|PUBLISHABLE|SERVICE)/.test(src), `${file} must not read Supabase keys`);
     }
+    const pkg = read("package.json");
+    assert.ok(!/"@supabase\//.test(pkg), "the Supabase SDK must not be a dependency");
   });
 
   test("baseline security headers are configured, CSP report-only", () => {
