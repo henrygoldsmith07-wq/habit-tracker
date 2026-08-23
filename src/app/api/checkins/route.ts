@@ -16,7 +16,7 @@ export async function PUT(req: NextRequest) {
   if (!DAY.test(day)) return json({ error: "day must be YYYY-MM-DD" }, 400);
   if (typeof body.completed !== "boolean") return json({ error: "completed boolean" }, 400);
 
-  const result: UpsertResult = upsertCheckin(user.id, {
+  const result: UpsertResult = await upsertCheckin(user.id, {
     habit_id: habitId,
     day,
     completed: body.completed,
@@ -34,6 +34,6 @@ export async function DELETE(req: NextRequest) {
   const day = url.searchParams.get("day") ?? "";
   if (!habitId || !DAY.test(day)) return json({ error: "habit_id and day required" }, 400);
 
-  deleteCheckin(user.id, habitId, day); // deleting nothing is fine — idempotent
+  await deleteCheckin(user.id, habitId, day); // deleting nothing is fine — idempotent
   return NextResponse.json({ ok: true });
 }

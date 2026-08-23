@@ -36,13 +36,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   if (body.archived !== undefined) {
     if (typeof body.archived !== "boolean") return json({ error: "archived boolean" }, 400);
-    fields.archived = body.archived ? 1 : 0;
+    fields.archived = body.archived;
   }
   if (body.sort_order !== undefined && typeof body.sort_order === "number" && Number.isFinite(body.sort_order)) {
     fields.sort_order = body.sort_order;
   }
 
-  const updated = updateHabit(user.id, id, fields);
+  const updated = await updateHabit(user.id, id, fields);
   if (!updated) return json({ error: "Habit not found" }, 404);
   return NextResponse.json(toClient(updated));
 }
@@ -53,6 +53,6 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
 
   const { id } = await ctx.params;
   // Check-ins cascade via foreign keys.
-  if (!deleteHabit(user.id, id)) return json({ error: "Habit not found" }, 404);
+  if (!(await deleteHabit(user.id, id))) return json({ error: "Habit not found" }, 404);
   return NextResponse.json({ ok: true });
 }

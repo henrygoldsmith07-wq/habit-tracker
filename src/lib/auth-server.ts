@@ -12,7 +12,13 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { createUser, DatabaseUnavailableError, findUserByEmail, getDb, type UserRow } from "./db";
+import {
+  createUser,
+  DatabaseUnavailableError,
+  findUserByEmail,
+  getClient,
+  type UserRow,
+} from "./db";
 
 export const SESSION_COOKIE = "habit_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -36,18 +42,21 @@ export function verifyPassword(password: string, stored: string): boolean {
 
 // ---------- accounts ----------
 
-export function registerUser(email: string, password: string): { user?: UserRow; error?: string } {
+export async function registerUser(
+  email: string,
+  password: string,
+): Promise<{ user?: UserRow; error?: string }> {
   const normalized = email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return { error: "Enter a valid email address" };
   if (password.length < MIN_PASSWORD_LENGTH) {
     return { error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` };
   }
-  if (findUserByEmail(normalized)) return { error: "An account with this email already exists" };
-  return { user: createUser(normalized, hashPassword(password)) };
+  if (await findUserByEmail(normalized)) return { error: "An account with this email already exists" };
+  return { user: await createUser(normalized, hashPassword(password)) };
 }
 
-export function authenticate(email: string, password: string): UserRow | null {
-  const user = findUserByEmail(email.trim().toLowerCase());
+export async function authenticate(email: string, password: string): Promise<UserRow | null> {
+  const user = await findUserByEmail(email.trim().toLowerCase());
   // Comparable work whether or not the account exists (timing hygiene).
   const stored = user?.password_hash ?? hashPassword("timing-equalizer");
   if (user && verifyPassword(password, stored)) return user;
@@ -60,29 +69,32 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export function issueSession(userId: string): { token: string; maxAge: number } {
+export async function issueSession(userId: string): Promise<{ token: string; maxAge: number }> {
   const token = randomBytes(32).toString("base64url");
-  getDb()
-    .prepare("insert into sessions (id, user_id, expires_at, created_at) values (?, ?, ?, ?)")
-    .run(tokenHash(token), userId, Date.now() + SESSION_TTL_MS, new Date().toISOString());
+  const db = await getClient();
+  await db.query(
+    "insert into sessions (id, user_id, expires_at, created_at) values ($1, $2, $3, $4)",
+    [tokenHash(token), userId, Date.now() + SESSION_TTL_MS, new Date().toISOString()],
+  );
   return { token, maxAge: Math.floor(SESSION_TTL_MS / 1000) };
 }
 
-export function destroySession(token: string | undefined): void {
+export async function destroySession(token: string | undefined): Promise<void> {
   if (!token) return;
-  getDb().prepare("delete from sessions where id = ?").run(tokenHash(token));
+  const db = await getClient();
+  await db.query("delete from sessions where id = $1", [tokenHash(token)]);
 }
 
 /** Resolves the signed-in user for a session cookie value, or null. */
-export function getUserFromToken(token: string | undefined): UserRow | null {
+export async function getUserFromToken(token: string | undefined): Promise<UserRow | null> {
   if (!token) return null;
-  const row = getDb()
-    .prepare(
-      `select u.* from sessions s join users u on u.id = s.user_id
-       where s.id = ? and s.expires_at > ?`,
-    )
-    .get(tokenHash(token), Date.now()) as UserRow | undefined;
-  return row ?? null;
+  const db = await getClient();
+  const rows = await db.query<UserRow>(
+    `select u.* from sessions s join users u on u.id = s.user_id
+     where s.id = $1 and s.expires_at > $2`,
+    [tokenHash(token), Date.now()],
+  );
+  return rows[0] ?? null;
 }
 
 export function setSessionCookie(response: NextResponse, token: string, maxAge: number): void {
@@ -142,7 +154,16 @@ export async function requireUser(
     return { denial: json({ error: "Cross-origin request refused" }, 403) };
   }
   const token = req.cookies.get(SESSION_COOKIE)?.value;
-  const user = getUserFromToken(token);
+  let user: UserRow | null;
+  try {
+    user = await getUserFromToken(token);
+  } catch (err) {
+    // A dead database must not masquerade as "signed out" — that would log
+    // everyone out and silently discard their queued offline writes.
+    const denial = databaseUnavailable(err);
+    if (denial) return { denial };
+    throw err;
+  }
   if (!user) return { denial: json({ error: "Not authenticated" }, 401) };
   return { user };
 }
@@ -151,9 +172,25 @@ export async function requireUser(
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 10 * 60 * 1000;
-// Generous enough for an E2E browser matrix sharing one dev-server IP
-// (signup/signin across five workers per run), tight enough to matter.
-const MAX_ATTEMPTS = 50;
+
+/**
+ * Attempts allowed per IP per window. The shipped default is what production
+ * gets; nothing has to be configured for the limiter to be active.
+ *
+ * The E2E suite raises it explicitly, because the whole browser matrix shares
+ * one client IP and legitimately makes far more credential calls in a run than
+ * any real user would. Tuning the shipped constant to suit the test suite
+ * would be weakening a live control to make CI green — this keeps the two
+ * concerns separate. A garbage or non-positive value falls back to the
+ * default rather than silently disabling the limiter.
+ */
+const DEFAULT_MAX_ATTEMPTS = 50;
+const MAX_ATTEMPTS = (() => {
+  const raw = process.env.HABIT_RATE_LIMIT_MAX;
+  if (raw === undefined) return DEFAULT_MAX_ATTEMPTS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : DEFAULT_MAX_ATTEMPTS;
+})();
 
 export function rateLimited(ip: string): boolean {
   const now = Date.now();

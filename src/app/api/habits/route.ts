@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   }
   const colour = typeof body.colour === "string" && HEX.test(body.colour) ? body.colour : "#6366f1";
 
-  const habit = insertHabit(user.id, {
+  const habit = await insertHabit(user.id, {
     name,
     target_per_week: target as number,
     colour,

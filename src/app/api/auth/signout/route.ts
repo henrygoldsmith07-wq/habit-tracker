@@ -4,7 +4,11 @@ import { destroySession, SESSION_COOKIE } from "@/lib/auth-server";
 export async function POST(req: NextRequest) {
   const response = NextResponse.json({ ok: true });
   // Clear client-side first, then the server record (cookie value needed).
-  destroySession(req.cookies.get(SESSION_COOKIE)?.value);
+  // A database outage must still clear the cookie: signing out can never be
+  // the thing that fails.
+  await destroySession(req.cookies.get(SESSION_COOKIE)?.value).catch((err) => {
+    console.error("Sign-out could not delete the server session record", err);
+  });
   response.cookies.set({
     name: SESSION_COOKIE,
     value: "",

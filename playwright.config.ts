@@ -2,8 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * E2E against the real backend: the webServer boots Next.js with its own
- * throwaway SQLite database, and specs drive genuine signup → habits →
- * offline-replay flows through the actual route handlers. No mocks.
+ * throwaway in-process Postgres (PGlite), and specs drive genuine signup →
+ * habits → offline-replay flows through the actual route handlers. No mocks.
  *
  * Browser matrix covers Chromium/Firefox/WebKit plus mobile Safari
  * (WebKit engine) and Android Chrome (Blink) device profiles.
@@ -33,7 +33,18 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       // Throwaway database so runs never see each other's accounts.
-      HABIT_DB_PATH: ".next-e2e/e2e.db",
+      //
+      // CI supplies DATABASE_URL pointing at a disposable Postgres service, so
+      // E2E drives the same driver production uses. Without one the app falls
+      // back to PGlite — fine for a developer running this locally, but note
+      // that file-backed PGlite has no cross-process locking, so it cannot be
+      // shared by more than one server process.
+      ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
+      HABIT_DB_PATH: ".next-e2e/pgdata",
+      // The whole browser matrix shares one client IP and makes far more
+      // credential calls per run than any real user would. Raised here rather
+      // than in the shipped default, so production keeps the real limit.
+      HABIT_RATE_LIMIT_MAX: "100000",
     },
   },
 });

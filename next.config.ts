@@ -2,8 +2,9 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // better-sqlite3 is a native module — keep it out of the bundler.
-  serverExternalPackages: ["better-sqlite3"],
+  // PGlite ships a WASM binary and postgres.js opens raw sockets — neither
+  // survives being bundled, so both stay external to the server build.
+  serverExternalPackages: ["@electric-sql/pglite", "postgres"],
   turbopack: {
     root: path.join(__dirname),
   },
