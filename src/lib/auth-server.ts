@@ -172,9 +172,25 @@ export async function requireUser(
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 10 * 60 * 1000;
-// Generous enough for an E2E browser matrix sharing one dev-server IP
-// (signup/signin across five workers per run), tight enough to matter.
-const MAX_ATTEMPTS = 50;
+
+/**
+ * Attempts allowed per IP per window. The shipped default is what production
+ * gets; nothing has to be configured for the limiter to be active.
+ *
+ * The E2E suite raises it explicitly, because the whole browser matrix shares
+ * one client IP and legitimately makes far more credential calls in a run than
+ * any real user would. Tuning the shipped constant to suit the test suite
+ * would be weakening a live control to make CI green — this keeps the two
+ * concerns separate. A garbage or non-positive value falls back to the
+ * default rather than silently disabling the limiter.
+ */
+const DEFAULT_MAX_ATTEMPTS = 50;
+const MAX_ATTEMPTS = (() => {
+  const raw = process.env.HABIT_RATE_LIMIT_MAX;
+  if (raw === undefined) return DEFAULT_MAX_ATTEMPTS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : DEFAULT_MAX_ATTEMPTS;
+})();
 
 export function rateLimited(ip: string): boolean {
   const now = Date.now();

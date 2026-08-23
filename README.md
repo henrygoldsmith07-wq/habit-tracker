@@ -37,8 +37,10 @@ One small server, no platform dependency:
 - **First-party auth**: email + password hashed with salted scrypt; sessions
   are opaque 32-byte tokens in httpOnly `SameSite=Lax` cookies — only their
   SHA-256 is stored server-side. Every data query is scoped by the session's
-  user id in SQL, and credential endpoints are rate limited. No auth provider,
-  no SDK: Postgres is storage, nothing more.
+  user id in SQL, and credential endpoints are rate limited (50 attempts per
+  IP per 10 minutes by default; `HABIT_RATE_LIMIT_MAX` overrides it, and the
+  E2E suite is the only thing that should). No auth provider, no SDK: Postgres
+  is storage, nothing more.
 - **Hosting**: anywhere, including serverless. `DATABASE_URL` is what makes
   that work — the filesystem on Vercel and friends is read-only and wiped
   between invocations, so the PGlite fallback is for development only.
@@ -117,7 +119,8 @@ Pulse mirror contract, import/export robustness, backend data isolation
 behaviour of an unreachable database. Everything touching the backend runs
 against in-process PGlite, so the suite needs no database service and can
 never reach a real one. E2E drives the real app end-to-end — signup,
-check-ins, offline replay, multi-tab sync — against a throwaway database.
+check-ins, offline replay, multi-tab sync — against a throwaway Postgres
+service in CI, so the browser matrix exercises the same driver production uses.
 
 ## Scripts
 

@@ -35,6 +35,26 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    # A disposable Postgres so E2E exercises the same driver production uses.
+    # The PGlite fallback is not viable here: it has no cross-process locking,
+    # and the browser matrix drives far more concurrency than one embedded
+    # database instance is meant to serve.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: habit
+          POSTGRES_PASSWORD: habit
+          POSTGRES_DB: habit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U habit"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://habit:habit@127.0.0.1:5432/habit
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -43,6 +63,9 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
+      # The app never issues DDL against a real DATABASE_URL — the schema is
+      # applied here exactly as an operator would apply it in production.
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/0001_initial_schema.sql
       # Browser matrix: Chromium, Firefox and WebKit (mobile Safari runs on WebKit).
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e
