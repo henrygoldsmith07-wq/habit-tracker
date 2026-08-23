@@ -52,4 +52,18 @@ alter table sessions enable row level security;
 alter table habits enable row level security;
 alter table checkins enable row level security;
 
-revoke all on users, sessions, habits, checkins from anon, authenticated;
+-- anon/authenticated are Supabase's PostgREST roles. They do not exist on a
+-- vanilla Postgres (CI, a self-hosted server), where there is no PostgREST
+-- surface to close in the first place — so revoke only what is actually
+-- there, and let the same file apply cleanly to both.
+do $$
+declare
+  role_name text;
+begin
+  foreach role_name in array array['anon', 'authenticated'] loop
+    if exists (select 1 from pg_roles where rolname = role_name) then
+      execute format('revoke all on users, sessions, habits, checkins from %I', role_name);
+    end if;
+  end loop;
+end
+$$;
