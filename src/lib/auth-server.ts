@@ -12,7 +12,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { createUser, findUserByEmail, getDb, type UserRow } from "./db";
+import { createUser, DatabaseUnavailableError, findUserByEmail, getDb, type UserRow } from "./db";
 
 export const SESSION_COOKIE = "habit_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -111,6 +111,21 @@ export async function currentUser(): Promise<UserRow | null> {
 
 export function json(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status });
+}
+
+/**
+ * Translates a dead database into a 503 the sign-in form can actually show.
+ * Without this the credential routes throw, Next.js returns an HTML 500, and
+ * the user is told only "Sign in failed (500)" — true but useless. The
+ * operator-facing detail goes to the server log; the client gets the gist.
+ */
+export function databaseUnavailable(err: unknown): NextResponse | null {
+  if (!(err instanceof DatabaseUnavailableError)) return null;
+  console.error(err.message, err.cause);
+  return json(
+    { error: "Accounts are unavailable — the server cannot reach its database. See the server logs." },
+    503,
+  );
 }
 
 /**

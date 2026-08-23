@@ -3,8 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// The database module opens its file at import time, so the temp location
-// must be pinned before the first import of this run.
+// The database opens lazily, on first query; pinning the temp location before
+// the import keeps every query in this run inside the throwaway directory.
 process.env.HABIT_DB_PATH = path.join(mkdtempSync(path.join(tmpdir(), "habit-db-")), "test.db");
 
 const {

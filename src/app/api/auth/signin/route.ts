@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   authenticate,
+  databaseUnavailable,
   issueSession,
   json,
   rateLimited,
@@ -12,11 +13,17 @@ export async function POST(req: NextRequest) {
   if (rateLimited(ip)) return json({ error: "Too many attempts — try again later" }, 429);
 
   const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string };
-  const user = authenticate(body.email ?? "", body.password ?? "");
-  if (!user) return json({ error: "Invalid email or password" }, 401);
+  try {
+    const user = authenticate(body.email ?? "", body.password ?? "");
+    if (!user) return json({ error: "Invalid email or password" }, 401);
 
-  const { token, maxAge } = issueSession(user.id);
-  const response = NextResponse.json({ user: { id: user.id, email: user.email } });
-  setSessionCookie(response, token, maxAge);
-  return response;
+    const { token, maxAge } = issueSession(user.id);
+    const response = NextResponse.json({ user: { id: user.id, email: user.email } });
+    setSessionCookie(response, token, maxAge);
+    return response;
+  } catch (err) {
+    const denial = databaseUnavailable(err);
+    if (denial) return denial;
+    throw err;
+  }
 }
