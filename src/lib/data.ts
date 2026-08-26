@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { msUntilNextLocalMidnight, todayISO } from "./date";
 import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "./streaks";
 import {
@@ -50,6 +51,8 @@ export interface HabitView {
   weekCount: number;
   rate7: number;
   weeks: { weekStart: string; count: number }[];
+  /** Derived temporary minimum; targetPerWeek remains the long-term target. */
+  adaptive: AdaptivePlan;
 }
 
 export interface HabitInput {
@@ -535,6 +538,7 @@ export function useHabitData() {
       const done = [...completedDays];
       const weekCount = weekCounts(done, today, 1)[0]?.count ?? 0;
       const wk = weeklyStreak(done, habit.target_per_week, today);
+      const weeks = weekCounts(done, today, HISTORY_WEEKS);
       return {
         id: habit.id,
         name: habit.name,
@@ -551,7 +555,8 @@ export function useHabitData() {
         bestWeekStreak: wk.best,
         weekCount,
         rate7: completionRate(done, 7, today),
-        weeks: weekCounts(done, today, HISTORY_WEEKS),
+        weeks,
+        adaptive: adaptivePlan(habit.target_per_week, weeks, today, habit.created_at),
       };
     });
   }, [habits, checkins, today]);

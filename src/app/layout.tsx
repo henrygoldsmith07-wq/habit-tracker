@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Habit",
-  description: "A quiet habit tracker — do the thing, keep the streak.",
+  description: "A quiet habit tracker that adapts the weekly minimum so difficult weeks do not become abandonment.",
   icons: { icon: "/logo.svg", apple: "/logo.svg" },
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Habit", statusBarStyle: "default" },

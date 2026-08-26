@@ -1,6 +1,6 @@
 # Habit
 
-A quiet habit tracker — do the thing, keep the streak.
+A quiet habit tracker — keep the habit alive through real life.
 
 Habit is a single-person check-in log with weekly targets. Each habit has a
 number of days per week you intend to do it (not a daily chain you're set up
@@ -23,6 +23,15 @@ it happened. So Habit:
   its whole history; deletion is explicit and two-click.
 - **shows the history, not a score.** The 8-week table is counts vs target per
   week — information, not judgement.
+- **adapts the minimum, not the ambition.** When the current week falls behind
+  the recent pace, Habit detects a difficult stretch and creates a temporary
+  floor. A 4-day target can become a 2-day floor for that week while the
+  long-term target stays 4. When things normalise, the floor steps back up:
+  2 → 3 → 4.
+
+The objective is simple: never let a difficult week turn into abandonment.
+The adaptive floor is derived from the weekly log, so there is no second target
+to maintain and no permanent downgrade hidden in the app.
 
 ## Stack
 

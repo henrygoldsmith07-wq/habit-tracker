@@ -17,9 +17,14 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-      <table className="w-full text-sm">
-        <caption className="sr-only">Weekly check-in history by habit</caption>
+    <div className="space-y-3">
+      <p className="text-sm text-ink2">
+        History keeps the long-term target visible. When a week gets heavy, Today shows a temporary floor and the
+        next step back up.
+      </p>
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Weekly check-in history and adaptive plan by habit</caption>
         <thead>
           <tr className="border-b border-line text-xs text-ink3">
             <th scope="col" className="px-4 py-3 text-left font-medium">
@@ -38,9 +43,18 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
         <tbody>
           {active.map((view) => (
             <tr key={view.id} className="border-b border-line last:border-0">
-              <th scope="row" className="flex items-center gap-2 px-4 py-3 text-left font-medium">
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
-                <span className="truncate">{view.name}</span>
+              <th scope="row" className="px-4 py-3 text-left font-medium">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="truncate">{view.name}</div>
+                    {view.adaptive.state !== "steady" ? (
+                      <div className="text-xs font-normal text-review">
+                        {view.adaptive.floor}d floor · normal {view.targetPerWeek}d
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
               </th>
               {view.weeks.map((week) => {
                 const met = week.count >= view.targetPerWeek;
@@ -56,7 +70,8 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
             </tr>
           ))}
         </tbody>
-      </table>
+        </table>
+      </div>
     </div>
   );
 }

@@ -31,7 +31,7 @@ function BrandBlock() {
     <div className="flex flex-col items-center gap-3 text-center">
       <Logo size={48} />
       <h1 className="text-3xl font-semibold tracking-tight">Habit</h1>
-      <p className="max-w-sm text-ink2">A quiet habit tracker — do the thing, keep the streak.</p>
+      <p className="max-w-sm text-ink2">A quiet habit tracker — keep the habit alive through real life.</p>
     </div>
   );
 }
@@ -75,7 +75,7 @@ export default function Home() {
         <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-6 py-4">
           <Logo size={28} />
           <h1 className="text-lg font-semibold tracking-tight">Habit</h1>
-          <p className="hidden text-sm text-ink3 sm:block">do the thing, keep the streak</p>
+          <p className="hidden text-sm text-ink3 sm:block">keep the habit alive</p>
           <nav aria-label="Sections" className="ml-auto">
             <ul className="flex gap-1">
               {TABS.map((entry) => (

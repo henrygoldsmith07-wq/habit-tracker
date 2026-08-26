@@ -1,5 +1,58 @@
 import { describe, expect, it } from "vitest";
+import { adaptivePlan } from "../src/lib/adaptive";
 import { bestStreak, completionRate, currentStreak, weekCounts } from "../src/lib/streaks";
+
+const week = (weekStart: string, count: number) => ({ weekStart, count });
+
+describe("adaptivePlan", () => {
+  it("keeps the normal target when the recent pattern is steady", () => {
+    const plan = adaptivePlan(
+      4,
+      [week("2025-06-29", 4), week("2025-07-06", 4), week("2025-07-13", 4), week("2025-07-20", 4), week("2025-07-27", 4)],
+      "2025-07-30",
+    );
+
+    expect(plan).toMatchObject({ floor: 4, state: "steady", nextFloor: null });
+  });
+
+  it("protects a habit when the current week falls behind its recent pace", () => {
+    const plan = adaptivePlan(
+      4,
+      [week("2025-06-29", 4), week("2025-07-06", 4), week("2025-07-13", 4), week("2025-07-20", 4), week("2025-07-27", 0)],
+      "2025-07-30",
+    );
+
+    expect(plan).toMatchObject({ floor: 2, state: "protect", nextFloor: 3 });
+  });
+
+  it("steps back up after a difficult week", () => {
+    const rebuilding = adaptivePlan(
+      4,
+      [week("2025-06-29", 4), week("2025-07-06", 4), week("2025-07-13", 2), week("2025-07-20", 0)],
+      "2025-07-20",
+    );
+    const normalising = adaptivePlan(
+      4,
+      [week("2025-06-29", 4), week("2025-07-06", 4), week("2025-07-13", 2), week("2025-07-20", 3), week("2025-07-27", 0)],
+      "2025-07-27",
+    );
+
+    expect(rebuilding).toMatchObject({ floor: 3, state: "recover", nextFloor: 4 });
+    expect(normalising).toMatchObject({ floor: 4, state: "steady", nextFloor: null });
+  });
+
+  it("does not call a brand-new week difficult before there is enough evidence", () => {
+    const plan = adaptivePlan(4, [week("2025-07-27", 0)], "2025-07-28");
+
+    expect(plan).toMatchObject({ floor: 4, state: "steady" });
+  });
+
+  it("does not lower a once-per-week habit below its target", () => {
+    const plan = adaptivePlan(1, [week("2025-07-13", 0), week("2025-07-20", 0)], "2025-07-23");
+
+    expect(plan).toMatchObject({ floor: 1, state: "steady" });
+  });
+});
 
 describe("currentStreak", () => {
   it("is zero with no check-ins", () => {
