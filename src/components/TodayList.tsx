@@ -2,6 +2,7 @@
 
 import type { HabitView } from "@/lib/data";
 import { AdaptiveSummary } from "./AdaptiveSummary";
+import { ResilienceSummary } from "./ResilienceSummary";
 
 interface TodayListProps {
   views: readonly HabitView[];
@@ -22,6 +23,7 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
 
   return (
     <div className="space-y-4">
+      <ResilienceSummary views={views} />
       <AdaptiveSummary views={views} />
       <ul className="space-y-3">
         {views.map((view) => {

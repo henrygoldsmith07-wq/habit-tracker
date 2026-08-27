@@ -12,7 +12,7 @@ export function AdaptiveSummary({ views }: { views: readonly HabitView[] }) {
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold uppercase tracking-wide text-review">Adaptive minimum</p>
           <h2 id="adaptive-plan-title" className="mt-1 text-lg font-semibold">
-            Keep the habit alive
+            A recovery runway, not a reset
           </h2>
           <p className="mt-1 max-w-xl text-sm text-ink2">
             Habit noticed a heavier stretch and lowered the floor temporarily. Your normal target stays intact;
@@ -44,6 +44,23 @@ export function AdaptiveSummary({ views }: { views: readonly HabitView[] }) {
                 {message}
                 {view.adaptive.nextFloor !== null ? ` Next step: ${view.adaptive.nextFloor} days.` : ""}
               </p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" aria-label={`Recovery runway for ${view.name}`}>
+                <span className="rounded-full bg-reviewsoft px-2 py-0.5 font-semibold text-review">
+                  {view.adaptive.floor} now
+                </span>
+                {view.adaptive.nextFloor !== null && view.adaptive.nextFloor !== view.adaptive.normalTarget ? (
+                  <>
+                    <span className="text-review" aria-hidden="true">→</span>
+                    <span className="rounded-full border border-review/40 px-2 py-0.5 font-medium text-review">
+                      {view.adaptive.nextFloor} next
+                    </span>
+                  </>
+                ) : null}
+                <span className="text-review" aria-hidden="true">→</span>
+                <span className="rounded-full border border-line px-2 py-0.5 font-medium text-ink2">
+                  {view.adaptive.normalTarget} normal
+                </span>
+              </div>
             </li>
           );
         })}

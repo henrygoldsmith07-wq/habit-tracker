@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { adaptivePlan } from "../src/lib/adaptive";
+import { resilienceProfile } from "../src/lib/resilience";
 import { bestStreak, completionRate, currentStreak, weekCounts } from "../src/lib/streaks";
 
 const week = (weekStart: string, count: number) => ({ weekStart, count });
@@ -51,6 +52,39 @@ describe("adaptivePlan", () => {
     const plan = adaptivePlan(1, [week("2025-07-13", 0), week("2025-07-20", 0)], "2025-07-23");
 
     expect(plan).toMatchObject({ floor: 1, state: "steady" });
+  });
+});
+
+describe("resilienceProfile", () => {
+  it("counts any check-in as a survived week without hiding the normal target", () => {
+    const profile = resilienceProfile(
+      4,
+      [week("2025-06-29", 4), week("2025-07-06", 2), week("2025-07-13", 0), week("2025-07-20", 4), week("2025-07-27", 1)],
+      "2025-07-30",
+    );
+
+    expect(profile).toEqual({ observedWeeks: 4, survivedWeeks: 3, metWeeks: 2, difficultWeeks: 1, survivalRate: 0.75 });
+  });
+
+  it("ignores the current week and weeks before the habit was created", () => {
+    const profile = resilienceProfile(
+      3,
+      [week("2025-06-29", 3), week("2025-07-06", 3), week("2025-07-13", 1), week("2025-07-20", 2), week("2025-07-27", 1)],
+      "2025-07-30",
+      "2025-07-07T09:00:00.000Z",
+    );
+
+    expect(profile).toMatchObject({ observedWeeks: 3, survivedWeeks: 3, metWeeks: 1, difficultWeeks: 2 });
+  });
+
+  it("returns a blank ledger for a brand-new habit", () => {
+    expect(resilienceProfile(4, [week("2025-07-27", 0)], "2025-07-28")).toEqual({
+      observedWeeks: 0,
+      survivedWeeks: 0,
+      metWeeks: 0,
+      difficultWeeks: 0,
+      survivalRate: 0,
+    });
   });
 });
 

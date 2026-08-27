@@ -19,9 +19,23 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-ink2">
-        History keeps the long-term target visible. When a week gets heavy, Today shows a temporary floor and the
-        next step back up.
+        History keeps the long-term target visible and marks the difference between meeting it, surviving with a
+        smaller effort, and having an empty week.
       </p>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink3" aria-label="History legend">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
+          Met target
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-review" aria-hidden="true" />
+          Survived week
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-line" aria-hidden="true" />
+          Empty week
+        </span>
+      </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full text-sm">
           <caption className="sr-only">Weekly check-in history and adaptive plan by habit</caption>
@@ -58,10 +72,16 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
               </th>
               {view.weeks.map((week) => {
                 const met = week.count >= view.targetPerWeek;
+                const survived = week.count > 0;
+                const markerClass = met ? "bg-success" : survived ? "bg-review" : "bg-line";
+                const markerLabel = met ? "met target" : survived ? "survived below target" : "empty";
                 return (
                   <td key={week.weekStart} className="px-3 py-3 text-right tabular-nums">
-                    <span className={met ? "font-semibold text-success" : "text-ink2"}>
-                      {week.count}/{view.targetPerWeek}
+                    <span className="inline-flex items-center gap-1.5" title={`${week.count}/${view.targetPerWeek}, ${markerLabel}`}>
+                      <span className={`h-2 w-2 rounded-full ${markerClass}`} aria-hidden="true" />
+                      <span className={met ? "font-semibold text-success" : survived ? "text-review" : "text-ink2"}>
+                        {week.count}/{view.targetPerWeek}
+                      </span>
                     </span>
                   </td>
                 );

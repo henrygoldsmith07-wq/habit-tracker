@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { msUntilNextLocalMidnight, todayISO } from "./date";
+import { resilienceProfile, type ResilienceProfile } from "./resilience";
 import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "./streaks";
 import {
   buildLocalMirror,
@@ -53,6 +54,8 @@ export interface HabitView {
   weeks: { weekStart: string; count: number }[];
   /** Derived temporary minimum; targetPerWeek remains the long-term target. */
   adaptive: AdaptivePlan;
+  /** Derived continuity record; never changes the long-term target. */
+  resilience: ResilienceProfile;
 }
 
 export interface HabitInput {
@@ -539,6 +542,7 @@ export function useHabitData() {
       const weekCount = weekCounts(done, today, 1)[0]?.count ?? 0;
       const wk = weeklyStreak(done, habit.target_per_week, today);
       const weeks = weekCounts(done, today, HISTORY_WEEKS);
+      const resilienceWeeks = weekCounts(done, today, HISTORY_WEEKS + 1);
       return {
         id: habit.id,
         name: habit.name,
@@ -557,6 +561,7 @@ export function useHabitData() {
         rate7: completionRate(done, 7, today),
         weeks,
         adaptive: adaptivePlan(habit.target_per_week, weeks, today, habit.created_at),
+        resilience: resilienceProfile(habit.target_per_week, resilienceWeeks, today, habit.created_at),
       };
     });
   }, [habits, checkins, today]);

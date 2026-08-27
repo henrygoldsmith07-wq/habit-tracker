@@ -28,6 +28,7 @@ it happened. So Habit:
   floor. A 4-day target can become a 2-day floor for that week while the
   long-term target stays 4. When things normalise, the floor steps back up:
   2 → 3 → 4.
+- **records resilience, not just perfection.** The resilience ledger distinguishes a target met, a difficult week kept alive by any check-in, and an empty week.
 
 The objective is simple: never let a difficult week turn into abandonment.
 The adaptive floor is derived from the weekly log, so there is no second target
