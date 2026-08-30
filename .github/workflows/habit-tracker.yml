@@ -1,14 +1,13 @@
 name: Habit Tracker
 
+# A push to a PR branch used to start the whole pipeline twice — once for the
+# push and once for the pull_request — because both triggers matched every
+# path. Pushes are now watched on the default branch only; PR branches are
+# covered by the pull_request trigger.
 on:
   push:
-    paths:
-      - "**"
-      - ".github/workflows/habit-tracker.yml"
+    branches: [main]
   pull_request:
-    paths:
-      - "**"
-      - ".github/workflows/habit-tracker.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,8 +20,8 @@ jobs:
       run:
         working-directory: .
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
@@ -56,8 +55,8 @@ jobs:
     env:
       DATABASE_URL: postgres://habit:habit@127.0.0.1:5432/habit
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
@@ -75,7 +74,7 @@ jobs:
       # Browser matrix: Chromium, Firefox and WebKit (mobile Safari runs on WebKit).
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-report
