@@ -23,3 +23,4 @@ playwright-report/
 *.log
 pw-out.txt
 tsconfig.tsbuildinfo
+.next-e2e/

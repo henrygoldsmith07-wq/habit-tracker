@@ -6,17 +6,9 @@ delete process.env.DATABASE_URL;
 process.env.HABIT_DB_PATH = "memory://";
 
 const auth = await import("../src/lib/auth-server");
-const { closeDb, getClient } = await import("../src/lib/db");
-const {
-  authenticate,
-  destroySession,
-  getUserFromToken,
-  hashPassword,
-  issueSession,
-  MIN_PASSWORD_LENGTH,
-  registerUser,
-  verifyPassword,
-} = auth;
+const { closeDb, findUserByEmail, findUserByGoogleSub, getClient, upsertGoogleUser } =
+  await import("../src/lib/db");
+const { authenticate, hashPassword, MIN_PASSWORD_LENGTH, registerUser, verifyPassword } = auth;
 
 // Booting Postgres-in-WASM takes a few seconds; pay it once here rather than
 // charging it to whichever test happens to query first.
@@ -44,6 +36,11 @@ describe("password hashing", () => {
     expect(verifyPassword("x", "garbage")).toBe(false);
     expect(verifyPassword("x", "md5:aa:bb")).toBe(false);
   });
+
+  it("treats a Google-only account's absent hash as a refusal, not an empty password", () => {
+    expect(verifyPassword("", null)).toBe(false);
+    expect(verifyPassword("anything", null)).toBe(false);
+  });
 });
 
 describe("registration & authentication", () => {
@@ -68,36 +65,46 @@ describe("registration & authentication", () => {
   });
 });
 
-describe("sessions", () => {
-  it("issue → resolve round-trips; destroy ends access immediately", async () => {
-    const { user } = await registerUser("session@example.com", "longenough1");
-    const { token } = await issueSession(user!.id);
-    expect((await getUserFromToken(token))?.email).toBe("session@example.com");
-
-    await destroySession(token);
-    expect(await getUserFromToken(token)).toBeNull();
+describe("Google accounts", () => {
+  it("creates an account with no password on first Google sign-in", async () => {
+    const user = await upsertGoogleUser({
+      sub: "google-sub-1",
+      email: "first@example.com",
+      name: "First User",
+      image: "https://example.com/a.png",
+    });
+    expect(user.password_hash).toBeNull();
+    expect(user.google_sub).toBe("google-sub-1");
+    expect(user.name).toBe("First User");
   });
 
-  it("stores only a hash of the token — the raw value never lands in the database", async () => {
-    const { user } = await registerUser("hashed@example.com", "longenough1");
-    const { token } = await issueSession(user!.id);
-    const db = await getClient();
-    const [row] = await db.query<{ id: string }>("select id from sessions where user_id = $1", [
-      user!.id,
-    ]);
-    expect(row.id).not.toContain(token);
-    expect(row.id).toHaveLength(64); // sha256 hex
-    expect(await getUserFromToken(token)).not.toBeNull();
+  it("is idempotent — signing in again reuses the same account", async () => {
+    const a = await upsertGoogleUser({ sub: "google-sub-2", email: "repeat@example.com" });
+    const b = await upsertGoogleUser({ sub: "google-sub-2", email: "repeat@example.com" });
+    expect(b.id).toBe(a.id);
   });
 
-  it("expired sessions are dead sessions", async () => {
-    const { user } = await registerUser("expired@example.com", "longenough1");
-    const { token } = await issueSession(user!.id);
-    const db = await getClient();
-    await db.query("update sessions set expires_at = $1 where user_id = $2", [
-      Date.now() - 1000,
-      user!.id,
-    ]);
-    expect(await getUserFromToken(token)).toBeNull();
+  it("matches on the Google subject even after the address changes", async () => {
+    const original = await upsertGoogleUser({ sub: "google-sub-3", email: "old@example.com" });
+    const renamed = await upsertGoogleUser({ sub: "google-sub-3", email: "new@example.com" });
+    // Same account, not a second one: the subject is the identity, not the email.
+    expect(renamed.id).toBe(original.id);
+    expect(await findUserByGoogleSub("google-sub-3")).toBeDefined();
+  });
+
+  it("LINKS Google onto an existing password account instead of orphaning its data", async () => {
+    const { user } = await registerUser("linkme@example.com", "longenough1");
+    const linked = await upsertGoogleUser({ sub: "google-sub-4", email: "linkme@example.com" });
+    expect(linked.id).toBe(user!.id);
+    // The password still works — linking adds a way in, it does not remove one.
+    expect((await authenticate("linkme@example.com", "longenough1"))?.id).toBe(user!.id);
+  });
+
+  it("leaves a Google-only account unable to be signed into with a password", async () => {
+    await upsertGoogleUser({ sub: "google-sub-5", email: "nopassword@example.com" });
+    expect(await authenticate("nopassword@example.com", "")).toBeNull();
+    expect(await authenticate("nopassword@example.com", "guessing123")).toBeNull();
+    // The row exists; it simply has no password to match.
+    expect((await findUserByEmail("nopassword@example.com"))?.password_hash).toBeNull();
   });
 });

@@ -5,9 +5,10 @@
  *   npm run test:security
  *
  * Static checks that the shipped artifacts keep their security properties:
- * scrypt password hashing, opaque hashed session tokens, httpOnly cookies,
- * user-scoped queries everywhere, verified account deletion, fail-fast env,
- * and hardening headers. Complements tests/db.test.ts + auth-server.test.ts.
+ * scrypt password hashing, a bounded httpOnly JWT session cookie, a verified
+ * Google email before any account is linked, user-scoped queries everywhere,
+ * verified account deletion, fail-fast env, and hardening headers.
+ * Complements tests/db.test.ts + auth-server.test.ts.
  */
 
 import { readFileSync } from "node:fs";
@@ -28,6 +29,7 @@ const read = (p) => {
 describe("security self-audit", () => {
   const dbSource = read("src/lib/db.ts");
   const authServer = read("src/lib/auth-server.ts");
+  const authConfig = read("src/lib/auth-config.ts");
 
   test("database layer exists with an owned users table", () => {
     assert.ok(dbSource.includes("create table if not exists users"), "users table missing");
@@ -40,16 +42,38 @@ describe("security self-audit", () => {
     assert.match(authServer, /randomBytes\(16\)/, "per-user salt missing");
   });
 
-  test("session tokens are random, stored only as SHA-256, and expire", () => {
-    assert.match(authServer, /randomBytes\(32\)/, "token entropy missing");
-    assert.match(authServer, /createHash\("sha256"\)/, "tokens must be stored hashed");
-    assert.match(authServer, /expires_at > \$\d/, "expiry must be enforced at query time");
+  test("sessions are bounded, signed JWTs that resolve against a live user row", () => {
+    assert.match(authConfig, /strategy: "jwt"/, "session strategy must be explicit");
+    assert.match(authConfig, /maxAge: SESSION_MAX_AGE/, "sessions must expire");
+    assert.match(
+      authConfig,
+      /SESSION_MAX_AGE = 30 \* 24 \* 60 \* 60/,
+      "session lifetime must stay bounded to 30 days",
+    );
+    // A JWT cannot be revoked, so a deleted account must be caught by looking
+    // the id up on every request rather than trusting the token alone.
+    assert.match(authConfig, /findUserById\(id\)/, "session must resolve against the database");
+  });
+
+  test("a Google account is only accepted with a verified email", () => {
+    // upsertGoogleUser links by email; honouring an unverified address would
+    // let anyone claiming it walk into the matching existing account.
+    assert.match(
+      authConfig,
+      /profile\.email_verified !== true/,
+      "unverified Google emails must be refused",
+    );
   });
 
   test("session cookie is httpOnly, SameSite=Lax, Secure in production", () => {
-    assert.match(authServer, /httpOnly: true/);
-    assert.match(authServer, /sameSite: "lax"/);
-    assert.match(authServer, /secure: process\.env\.NODE_ENV === "production"/);
+    assert.match(authConfig, /httpOnly: true/);
+    assert.match(authConfig, /sameSite: "lax"/);
+    assert.match(authConfig, /secure: useSecureCookies/);
+    assert.match(
+      authConfig,
+      /useSecureCookies = process\.env\.NODE_ENV === "production"/,
+      "Secure must be on outside development",
+    );
   });
 
   test("every habit/checkin query is scoped by owner — no unscoped access path", () => {
@@ -81,9 +105,10 @@ describe("security self-audit", () => {
   });
 
   test("credential endpoints are rate limited", () => {
-    for (const route of ["src/app/api/auth/signin/route.ts", "src/app/api/auth/signup/route.ts"]) {
-      assert.match(read(route), /rateLimited/, `${route} needs throttling`);
-    }
+    // Registration is still an app-owned route; password sign-in now runs
+    // inside the Auth.js credentials provider, so the throttle lives there.
+    assert.match(read("src/app/api/register/route.ts"), /rateLimited/, "registration needs throttling");
+    assert.match(authConfig, /if \(rateLimited\(ip\)\) return null;/, "password sign-in needs throttling");
   });
 
   test("account deletion verifies what it removed instead of assuming", () => {

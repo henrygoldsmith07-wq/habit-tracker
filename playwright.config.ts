@@ -45,6 +45,9 @@ export default defineConfig({
       // credential calls per run than any real user would. Raised here rather
       // than in the shipped default, so production keeps the real limit.
       HABIT_RATE_LIMIT_MAX: "100000",
+      // Auth.js refuses to mint a session without a secret. A fixed throwaway
+      // value keeps E2E runs reproducible; it never leaves this config.
+      AUTH_SECRET: process.env.AUTH_SECRET ?? "e2e-only-not-a-real-secret-000000000000",
     },
   },
 });

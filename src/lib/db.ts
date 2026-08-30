@@ -26,7 +26,16 @@ import path from "node:path";
 export interface UserRow {
   id: string;
   email: string;
-  password_hash: string;
+  /**
+   * Null for accounts that only ever signed in with Google — there is no
+   * password to verify. `authenticate()` treats null as "no password login
+   * available" rather than as an empty password.
+   */
+  password_hash: string | null;
+  /** Google's stable subject claim, set once an account is linked to Google. */
+  google_sub: string | null;
+  name: string | null;
+  image: string | null;
   created_at: string;
 }
 
@@ -80,9 +89,19 @@ const SCHEMA = `
   create table if not exists users (
     id text primary key,
     email text not null unique,
-    password_hash text not null,
+    password_hash text,
+    google_sub text unique,
+    name text,
+    image text,
     created_at text not null
   );
+  -- Additive for databases created before Google sign-in existed. Dropping the
+  -- NOT NULL is what lets a Google-only account exist with no password at all.
+  alter table users alter column password_hash drop not null;
+  alter table users add column if not exists google_sub text;
+  alter table users add column if not exists name text;
+  alter table users add column if not exists image text;
+  create unique index if not exists users_google_sub_idx on users (google_sub);
   create table if not exists sessions (
     id text primary key,
     user_id text not null references users (id) on delete cascade,
@@ -239,6 +258,9 @@ export async function createUser(email: string, passwordHash: string): Promise<U
     id: randomUUID(),
     email,
     password_hash: passwordHash,
+    google_sub: null,
+    name: null,
+    image: null,
     created_at: new Date().toISOString(),
   };
   await query("insert into users (id, email, password_hash, created_at) values ($1, $2, $3, $4)", [
@@ -248,6 +270,67 @@ export async function createUser(email: string, passwordHash: string): Promise<U
     row.created_at,
   ]);
   return row;
+}
+
+export async function findUserByGoogleSub(sub: string): Promise<UserRow | undefined> {
+  const rows = await query<UserRow>("select * from users where google_sub = $1", [sub]);
+  return rows[0];
+}
+
+/**
+ * Resolves the app user behind a verified Google profile, creating or linking
+ * one as needed. Runs in a transaction so two concurrent first sign-ins cannot
+ * both insert the same email.
+ *
+ * Matching is by `google_sub` first (stable even if the user changes the
+ * address on their Google account), then by email — which is what links Google
+ * onto an existing password account instead of stranding the user's habits
+ * behind a second, empty account. Email is only trusted as a link key because
+ * the caller has already checked Google marked it verified.
+ */
+export async function upsertGoogleUser(profile: {
+  sub: string;
+  email: string;
+  name?: string | null;
+  image?: string | null;
+}): Promise<UserRow> {
+  return withTransaction(async (tx) => {
+    const bySub = await tx.query<UserRow>("select * from users where google_sub = $1", [
+      profile.sub,
+    ]);
+    if (bySub[0]) {
+      const updated = await tx.query<UserRow>(
+        `update users set name = coalesce($2, name), image = coalesce($3, image)
+         where id = $1 returning *`,
+        [bySub[0].id, profile.name ?? null, profile.image ?? null],
+      );
+      return updated[0] ?? bySub[0];
+    }
+
+    const byEmail = await tx.query<UserRow>("select * from users where email = $1", [profile.email]);
+    if (byEmail[0]) {
+      const linked = await tx.query<UserRow>(
+        `update users set google_sub = $2, name = coalesce($3, name), image = coalesce($4, image)
+         where id = $1 returning *`,
+        [byEmail[0].id, profile.sub, profile.name ?? null, profile.image ?? null],
+      );
+      return linked[0] ?? byEmail[0];
+    }
+
+    const inserted = await tx.query<UserRow>(
+      `insert into users (id, email, password_hash, google_sub, name, image, created_at)
+       values ($1, $2, null, $3, $4, $5, $6) returning *`,
+      [
+        randomUUID(),
+        profile.email,
+        profile.sub,
+        profile.name ?? null,
+        profile.image ?? null,
+        new Date().toISOString(),
+      ],
+    );
+    return inserted[0];
+  });
 }
 
 export async function findUserByEmail(email: string): Promise<UserRow | undefined> {

@@ -1,27 +1,26 @@
 /**
- * First-party auth: scrypt password hashing and opaque session tokens.
+ * Password primitives and request guards.
  *
- * - Passwords: `scrypt:<saltHex>:<hashHex>` with a random 16-byte salt per
- *   user; verification is constant-time (timingSafeEqual).
- * - Sessions: 32 random bytes as the cookie token; only its SHA-256 lives in
- *   the database, so a database leak cannot be replayed as a login. The
- *   cookie is httpOnly + SameSite=Lax (+ Secure outside development), which
- *   also keeps cross-site POSTs from carrying it — the CSRF baseline for
- *   this app's same-origin-only mutations, reinforced by an Origin check.
+ * Passwords are `scrypt:<saltHex>:<hashHex>` with a random 16-byte salt per
+ * user; verification is constant-time (timingSafeEqual). Accounts that only
+ * ever signed in with Google have no stored hash at all — `verifyPassword`
+ * treats that as an immediate "no" rather than as an empty password.
+ *
+ * Sessions are Auth.js JWT cookies (see `auth-config.ts`), which replaced this
+ * module's opaque database tokens when Google sign-in landed. The cookie is
+ * still httpOnly + SameSite=Lax (+ Secure in production), so the CSRF baseline
+ * for the app's same-origin-only mutations is unchanged and `requireUser`
+ * still reinforces it with an Origin check.
  */
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   createUser,
   DatabaseUnavailableError,
   findUserByEmail,
-  getClient,
   type UserRow,
 } from "./db";
 
-export const SESSION_COOKIE = "habit_session";
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MIN_PASSWORD_LENGTH = 8;
 
 // ---------- passwords ----------
@@ -32,7 +31,8 @@ export function hashPassword(password: string): string {
   return `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`;
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+export function verifyPassword(password: string, stored: string | null): boolean {
+  if (!stored) return false;
   const [scheme, saltHex, hashHex] = stored.split(":");
   if (scheme !== "scrypt" || !saltHex || !hashHex) return false;
   const expected = Buffer.from(hashHex, "hex");
@@ -63,62 +63,23 @@ export async function authenticate(email: string, password: string): Promise<Use
   return null;
 }
 
-// ---------- sessions ----------
-
-function tokenHash(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-export async function issueSession(userId: string): Promise<{ token: string; maxAge: number }> {
-  const token = randomBytes(32).toString("base64url");
-  const db = await getClient();
-  await db.query(
-    "insert into sessions (id, user_id, expires_at, created_at) values ($1, $2, $3, $4)",
-    [tokenHash(token), userId, Date.now() + SESSION_TTL_MS, new Date().toISOString()],
-  );
-  return { token, maxAge: Math.floor(SESSION_TTL_MS / 1000) };
-}
-
-export async function destroySession(token: string | undefined): Promise<void> {
-  if (!token) return;
-  const db = await getClient();
-  await db.query("delete from sessions where id = $1", [tokenHash(token)]);
-}
-
-/** Resolves the signed-in user for a session cookie value, or null. */
-export async function getUserFromToken(token: string | undefined): Promise<UserRow | null> {
-  if (!token) return null;
-  const db = await getClient();
-  const rows = await db.query<UserRow>(
-    `select u.* from sessions s join users u on u.id = s.user_id
-     where s.id = $1 and s.expires_at > $2`,
-    [tokenHash(token), Date.now()],
-  );
-  return rows[0] ?? null;
-}
-
-export function setSessionCookie(response: NextResponse, token: string, maxAge: number): void {
-  response.cookies.set({
-    name: SESSION_COOKIE,
-    value: token,
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge,
-  });
-}
-
 // ---------- request guards ----------
 
-const TOKEN_FROM_COOKIES = async (): Promise<string | undefined> => {
-  const store = await cookies();
-  return store.get(SESSION_COOKIE)?.value;
-};
+/**
+ * Resolves the signed-in user from the Auth.js session cookie.
+ *
+ * `auth-config` is imported lazily because it imports `authenticate` from this
+ * module; a static import both ways would be a module cycle, and this side of
+ * it is only ever needed at call time.
+ */
+async function userFromSession(): Promise<UserRow | null> {
+  const { sessionUser } = await import("./auth-config");
+  return sessionUser();
+}
 
-/** Server-component/route-handler helper reading the raw cookie store. */
+/** Server-component/route-handler helper. */
 export async function currentUser(): Promise<UserRow | null> {
-  return getUserFromToken(await TOKEN_FROM_COOKIES());
+  return userFromSession();
 }
 
 export function json(body: unknown, status = 200): NextResponse {
@@ -153,10 +114,9 @@ export async function requireUser(
   if (origin && new URL(origin).host !== req.headers.get("host")) {
     return { denial: json({ error: "Cross-origin request refused" }, 403) };
   }
-  const token = req.cookies.get(SESSION_COOKIE)?.value;
   let user: UserRow | null;
   try {
-    user = await getUserFromToken(token);
+    user = await userFromSession();
   } catch (err) {
     // A dead database must not masquerade as "signed out" — that would log
     // everyone out and silently discard their queued offline writes.
