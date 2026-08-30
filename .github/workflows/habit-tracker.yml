@@ -65,7 +65,13 @@ jobs:
       - run: npm ci
       # The app never issues DDL against a real DATABASE_URL — the schema is
       # applied here exactly as an operator would apply it in production.
-      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/0001_initial_schema.sql
+      # Every migration, in order — not just the first. Applying a subset would
+      # leave the E2E database on a schema the app no longer ships.
+      - run: |
+          for migration in supabase/migrations/*.sql; do
+            echo "applying $migration"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
       # Browser matrix: Chromium, Firefox and WebKit (mobile Safari runs on WebKit).
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e
