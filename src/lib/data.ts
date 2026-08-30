@@ -15,6 +15,7 @@ import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { msUntilNextLocalMidnight, todayISO } from "./date";
 import { MAX_ACTIVE_HABITS } from "./limits";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
+import { rhythmProfile, type RhythmProfile } from "./rhythm";
 import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "./streaks";
 import {
   buildLocalMirror,
@@ -57,6 +58,8 @@ export interface HabitView {
   adaptive: AdaptivePlan;
   /** Derived continuity record; never changes the long-term target. */
   resilience: ResilienceProfile;
+  /** Which weekdays the habit lands on; a reading of the log, never a target. */
+  rhythm: RhythmProfile;
 }
 
 export interface HabitInput {
@@ -569,6 +572,7 @@ export function useHabitData() {
         weeks,
         adaptive: adaptivePlan(habit.target_per_week, weeks, today, habit.created_at),
         resilience: resilienceProfile(habit.target_per_week, resilienceWeeks, today, habit.created_at),
+        rhythm: rhythmProfile(habit.target_per_week, done, today, habit.created_at, HISTORY_WEEKS),
       };
     });
   }, [habits, checkins, today]);
