@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { deleteHabit, toClient, updateHabit } from "@/lib/db";
+import { countActiveHabits, deleteHabit, getHabit, toClient, updateHabit } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
+import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
@@ -40,6 +41,19 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   if (body.sort_order !== undefined && typeof body.sort_order === "number" && Number.isFinite(body.sort_order)) {
     fields.sort_order = body.sort_order;
+  }
+
+  // Restoring counts as adding: an archived habit re-entering the active set
+  // must respect the same cap. Archiving itself is always allowed.
+  if (fields.archived === false) {
+    const current = await getHabit(user.id, id);
+    if (!current) return json({ error: "Habit not found" }, 404);
+    if (current.archived && (await countActiveHabits(user.id)) >= MAX_ACTIVE_HABITS) {
+      return json(
+        { error: `Active habit limit (${MAX_ACTIVE_HABITS}) reached — archive one to make room.` },
+        400,
+      );
+    }
   }
 
   const updated = await updateHabit(user.id, id, fields);

@@ -283,6 +283,16 @@ export async function listHabits(userId: string): Promise<HabitRow[]> {
   );
 }
 
+/** Active habits are the capped set — archiving is how a habit leaves it. */
+export async function countActiveHabits(userId: string, client?: Queryable): Promise<number> {
+  const rows = await query<{ count: string }>(
+    "select count(*) as count from habits where user_id = $1 and archived = false",
+    [userId],
+    client,
+  );
+  return Number(rows[0]?.count ?? 0);
+}
+
 export async function getHabit(userId: string, habitId: string): Promise<HabitRow | undefined> {
   const rows = await query<HabitRow>("select * from habits where id = $1 and user_id = $2", [
     habitId,

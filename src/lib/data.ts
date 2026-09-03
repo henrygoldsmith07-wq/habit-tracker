@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { msUntilNextLocalMidnight, todayISO } from "./date";
+import { MAX_ACTIVE_HABITS } from "./limits";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
 import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "./streaks";
 import {
@@ -356,6 +357,12 @@ export function useHabitData() {
         setError("Habit name must be 1-80 characters");
         return;
       }
+      // Fast client guard — the server enforces the same cap authoritatively.
+      const activeCount = (habits ?? []).filter((h) => !h.archived && !h.id.startsWith("temp-")).length;
+      if (activeCount >= MAX_ACTIVE_HABITS) {
+        setError(`Active habit limit (${MAX_ACTIVE_HABITS}) reached — archive one to make room.`);
+        return;
+      }
       const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 };
       if (!isOnline()) {
         enqueue({ kind: "insert_habit", payload });
@@ -392,7 +399,7 @@ export function useHabitData() {
       setHabits((current) => [...(current ?? []), res.data]);
       setError(null);
     },
-    [habits?.length],
+    [habits],
   );
 
   const updateHabit = useCallback(async (id: string, input: HabitInput) => {

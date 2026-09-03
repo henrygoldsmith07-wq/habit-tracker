@@ -40,7 +40,7 @@ export async function signIn(page: Page, email: string): Promise<void> {
 }
 
 export async function addHabitViaUi(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name: "Manage" }).click();
+  await page.getByRole("button", { name: "Manage habits & settings" }).click();
   await page.locator("#habit-name").fill(name);
   // Scoped by id: "Habit" also labels the section wrapper.
   await page.getByLabel("Days per week").selectOption("3");

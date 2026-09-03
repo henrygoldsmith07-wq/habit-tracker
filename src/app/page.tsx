@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthForm } from "@/components/AuthForm";
+import { EveningNudgeSettings } from "@/components/EveningNudgeSettings";
 import { ExportImport } from "@/components/ExportImport";
 import { HistoryTable } from "@/components/HistoryTable";
 import { ManageList } from "@/components/ManageList";
@@ -38,10 +39,9 @@ function BrandBlock() {
 
 type Tab = "today" | "history" | "manage";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "today", label: "Today" },
+const TABS: { id: Extract<Tab, "today" | "history">; label: string }[] = [
+  { id: "today", label: "Check-in" },
   { id: "history", label: "History" },
-  { id: "manage", label: "Manage" },
 ];
 
 export default function Home() {
@@ -115,9 +115,28 @@ export default function Home() {
             {tab === "history" ? <HistoryTable views={data.views} /> : null}
             {tab === "manage" ? (
               <div className="space-y-6">
-                <PulseSettings enabled={data.pulseOptIn} onChange={data.setPulseOptIn} />
-                <ExportImport exportData={data.exportData} importData={data.importData} />
+                <button
+                  type="button"
+                  onClick={() => setTab("today")}
+                  className="text-sm text-ink3 underline hover:text-ink"
+                >
+                  ← Back to check-in
+                </button>
                 <ManageList active={active} archived={archived} addHabit={data.addHabit} updateHabit={data.updateHabit} setArchived={data.setArchived} removeHabit={data.removeHabit} />
+                <ExportImport exportData={data.exportData} importData={data.importData} />
+                <EveningNudgeSettings />
+                <PulseSettings enabled={data.pulseOptIn} onChange={data.setPulseOptIn} />
+              </div>
+            ) : null}
+            {tab !== "manage" ? (
+              <div className="mt-8 border-t border-line pt-4 text-center">
+                <button
+                  type="button"
+                  onClick={() => setTab("manage")}
+                  className="text-sm text-ink3 underline hover:text-ink"
+                >
+                  Manage habits &amp; settings
+                </button>
               </div>
             ) : null}
           </>

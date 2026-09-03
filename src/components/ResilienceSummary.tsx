@@ -1,9 +1,13 @@
 "use client";
 
 import type { HabitView } from "@/lib/data";
+import { RESILIENCE_MIN_WEEKS } from "@/lib/limits";
 
 export function ResilienceSummary({ views }: { views: readonly HabitView[] }) {
-  const withHistory = views.filter((view) => view.resilience.observedWeeks > 0);
+  // Buried by design: the ledger only appears once there are enough completed
+  // weeks for continuity to mean anything (week 4+). Before that it returns
+  // nothing — no empty states, no teasers.
+  const withHistory = views.filter((view) => view.resilience.observedWeeks >= RESILIENCE_MIN_WEEKS);
   if (withHistory.length === 0) return null;
 
   return (

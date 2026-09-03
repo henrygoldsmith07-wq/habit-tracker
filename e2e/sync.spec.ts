@@ -7,12 +7,12 @@ test.describe("offline replay", () => {
     await signUp(page);
     await gotoApp(page);
     // Seed one habit through the real Manage flow.
-    await page.getByRole("button", { name: "Manage" }).click();
+    await page.getByRole("button", { name: "Manage habits & settings" }).click();
     await page.locator("#habit-name").fill("Run");
     await page.getByRole("button", { name: "Add habit" }).click();
     await expect(page.getByText("Run")).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole("button", { name: "Today" }).click();
+    await page.getByRole("button", { name: "Check-in" }).click();
     await page.context().setOffline(true);
     await page.getByRole("button", { name: /Mark done today: Run/ }).click();
     await expect(page.getByRole("status").filter({ hasText: /queued/i }).first()).toBeVisible();
@@ -39,11 +39,11 @@ test.describe("multi-tab consistency", () => {
     // One account, two tabs: signup sets a context-wide session cookie.
     await signUp(pageA);
     await gotoApp(pageA);
-    await pageA.getByRole("button", { name: "Manage" }).click();
+    await pageA.getByRole("button", { name: "Manage habits & settings" }).click();
     await pageA.locator("#habit-name").fill("Read 20 pages");
     await pageA.getByRole("button", { name: "Add habit" }).click();
     await expect(pageA.getByText("Read 20 pages")).toBeVisible({ timeout: 15_000 });
-    await pageA.getByRole("button", { name: "Today" }).click();
+    await pageA.getByRole("button", { name: "Check-in" }).click();
 
     const pageB = await context.newPage();
     await gotoApp(pageB);

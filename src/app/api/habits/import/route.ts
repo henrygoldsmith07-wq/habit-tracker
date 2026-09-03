@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { upsertCheckin, upsertImportedHabit, withTransaction } from "@/lib/db";
+import { listHabits, upsertCheckin, upsertImportedHabit, withTransaction } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
+import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -74,6 +75,23 @@ export async function POST(req: NextRequest) {
   const knownIds = new Set(habits.map((h) => h.id));
   for (const c of checkins) {
     if (!knownIds.has(c.habit_id)) return json({ error: `checkin references unknown habit ${c.habit_id}` }, 400);
+  }
+
+  // Imports must not smuggle the active set past the cap. Archived rows are
+  // always fine; only *new* active habits consume slots.
+  const existing = await listHabits(user.id);
+  const existingById = new Map(existing.map((h) => [h.id, h]));
+  const existingActive = existing.filter((h) => !h.archived).length;
+  const newActive = habits.filter((h) => h.archived === false && !existingById.has(h.id)).length;
+  const reactivating = habits.filter((h) => {
+    const current = existingById.get(h.id);
+    return h.archived === false && current?.archived === true;
+  }).length;
+  if (existingActive + newActive + reactivating > MAX_ACTIVE_HABITS) {
+    return json(
+      { error: `Import would exceed the active habit limit (${MAX_ACTIVE_HABITS}) — archive habits first.` },
+      400,
+    );
   }
 
   let importedHabits = 0;

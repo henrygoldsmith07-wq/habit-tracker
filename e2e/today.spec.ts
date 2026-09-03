@@ -1,18 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { addHabitViaUi, gotoApp, signUp } from "./helpers";
 
-test.describe("authenticated Today tab", () => {
+test.describe("authenticated Check-in tab", () => {
   test("signing up lands on the app and lists a habit end to end", async ({ page }) => {
     await signUp(page);
     await gotoApp(page);
     await expect(page.getByText(/Signed in as/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Habit" })).toBeVisible();
 
-    // Empty state first — then a real add through the Manage tab.
+    // Empty state first — then a real add through Manage habits & settings.
     await expect(page.getByText(/No habits yet/i)).toBeVisible();
     await addHabitViaUi(page, "Read 20 pages");
 
-    await page.getByRole("button", { name: "Today" }).click();
+    await page.getByRole("button", { name: "Check-in" }).click();
     await expect(page.getByText("Read 20 pages")).toBeVisible();
   });
 
@@ -20,7 +20,7 @@ test.describe("authenticated Today tab", () => {
     await signUp(page);
     await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
-    await page.getByRole("button", { name: "Today" }).click();
+    await page.getByRole("button", { name: "Check-in" }).click();
 
     await page.getByRole("button", { name: /Mark done today: Read 20 pages/ }).click();
     const undo = page.getByRole("button", { name: /Undo today: Read 20 pages/ });
@@ -34,7 +34,7 @@ test.describe("authenticated Today tab", () => {
     await signUp(page);
     await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
-    await page.getByRole("button", { name: "Today" }).click();
+    await page.getByRole("button", { name: "Check-in" }).click();
 
     await page.getByRole("button", { name: /Mark done today: Read 20 pages/ }).click();
     const undo = page.getByRole("button", { name: /Undo today: Read 20 pages/ });

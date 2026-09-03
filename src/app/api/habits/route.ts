@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { insertHabit, toClient } from "@/lib/db";
+import { countActiveHabits, insertHabit, toClient } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
+import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
@@ -16,6 +17,14 @@ export async function POST(req: NextRequest) {
     return json({ error: "target_per_week must be 1-7" }, 400);
   }
   const colour = typeof body.colour === "string" && HEX.test(body.colour) ? body.colour : "#6366f1";
+
+  // The cap is on *active* habits — archiving frees a slot, deleting is not required.
+  if ((await countActiveHabits(user.id)) >= MAX_ACTIVE_HABITS) {
+    return json(
+      { error: `Active habit limit (${MAX_ACTIVE_HABITS}) reached — archive one to make room.` },
+      400,
+    );
+  }
 
   const habit = await insertHabit(user.id, {
     name,

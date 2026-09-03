@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { HabitForm } from "./HabitForm";
+import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import type { HabitInput, HabitView } from "@/lib/data";
 
 interface ManageListProps {
@@ -16,6 +17,7 @@ interface ManageListProps {
 export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit }: ManageListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = active.find((view) => view.id === editingId) ?? archived.find((view) => view.id === editingId);
+  const atCap = active.length >= MAX_ACTIVE_HABITS;
 
   return (
     <div className="space-y-6">
@@ -23,6 +25,12 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
         <h2 id="new-habit-title" className="mb-3 text-lg font-semibold">
           {editing ? "Edit habit" : "Add a habit"}
         </h2>
+        {atCap && !editing ? (
+          <p role="status" className="mb-3 rounded-xl border border-line bg-surface p-4 text-sm text-ink2">
+            {active.length}/{MAX_ACTIVE_HABITS} active — archive one below to make room. Archiving keeps all
+            history.
+          </p>
+        ) : null}
         <HabitForm
           key={editing?.id ?? "new"}
           initial={editing ? { name: editing.name, targetPerWeek: editing.targetPerWeek, colour: editing.colour } : undefined}
@@ -38,7 +46,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
 
       <section aria-labelledby="active-habits-title">
         <h2 id="active-habits-title" className="mb-3 text-lg font-semibold">
-          Active ({active.length})
+          Active ({active.length}/{MAX_ACTIVE_HABITS})
         </h2>
         {active.length === 0 ? (
           <p className="rounded-xl border border-line bg-surface p-5 text-sm text-ink2">
