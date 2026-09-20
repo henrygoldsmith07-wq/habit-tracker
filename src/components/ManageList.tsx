@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { HabitForm } from "./HabitForm";
+import { CategoryBadge } from "./CategorySettings";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import type { HabitInput, HabitView } from "@/lib/data";
 
@@ -58,6 +59,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
               <li key={view.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{view.name}</span>
+                <CategoryBadge name={view.name} />
                 <span className="text-xs text-ink3">
                   {view.targetPerWeek}d/wk · best {view.best}
                 </span>

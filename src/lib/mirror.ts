@@ -29,6 +29,7 @@
 
 import type { DbCheckin, DbHabit } from "./types";
 import { CACHE_KEY, DATA_CHANGED_KEY, QUEUE_KEY } from "./storage";
+import { CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "./categoryStore";
 
 /** Shared with Pulse's `HABIT_STORAGE_KEY`. Change both or neither. */
 export const HABIT_STORAGE_KEY = "habit-tracker-state-v1";
@@ -44,7 +45,7 @@ export const PULSE_OPT_IN_KEY = "habit-tracker-pulse-opt-in";
 export const MIRROR_SCHEMA_VERSION = 2;
 
 /** Every storage key this app writes locally — used when wiping the footprint. */
-export const LOCAL_KEYS = [HABIT_STORAGE_KEY, PULSE_OPT_IN_KEY, QUEUE_KEY, CACHE_KEY] as const;
+export const LOCAL_KEYS = [HABIT_STORAGE_KEY, PULSE_OPT_IN_KEY, QUEUE_KEY, CACHE_KEY, CATEGORY_OPT_IN_KEY, CATEGORY_LABELS_KEY] as const;
 
 /** The slice of storage this module needs, so tests can pass a fake. */
 export interface MirrorStorageLike {

@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { serializeExport } from "@/lib/exportImport";
+import { classifyHabitNames } from "@/lib/classifyClient";
+import { readCategoryOptIn } from "@/lib/categoryStore";
+import { parseImportJSON, serializeExport } from "@/lib/exportImport";
 import { todayISO } from "@/lib/date";
 import type { HabitExportV1 } from "@/lib/types";
 
@@ -33,10 +35,31 @@ export function ExportImport({ exportData, importData }: Props) {
     const text = await file.text();
     const result = await importData(text);
     if (result.ok) {
+      let suffix = "";
+      // Optional import enrichment: classify habit NAMES only (never check-ins),
+      // only when the user explicitly opted in. Local fallback otherwise.
+      // Display-only; never affects the imported streaks/targets.
+      try {
+        if (readCategoryOptIn()) {
+          const parsed = parseImportJSON(text);
+          if (parsed.ok) {
+            const names = parsed.data.habits.map((h) => h.name);
+            const labelled = await classifyHabitNames(names);
+            const confident = labelled.filter((r) => r.source === "classifier").length;
+            const fallback = labelled.length - confident;
+            suffix =
+              labelled.length > 0
+                ? ` Categories (optional): ${confident} cloud-labelled, ${fallback} on-device — display only.`
+                : "";
+          }
+        }
+      } catch {
+        suffix = "";
+      }
       setStatus(
         `Import successful — ${result.habits ?? 0} habit${result.habits === 1 ? "" : "s"}, ${
           result.checkins ?? 0
-        } check-in${result.checkins === 1 ? "" : "s"} merged.`,
+        } check-in${result.checkins === 1 ? "" : "s"} merged.${suffix}`,
       );
     } else {
       setStatus(`Import failed: ${result.error}`);

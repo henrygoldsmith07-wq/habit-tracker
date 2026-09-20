@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthForm } from "@/components/AuthForm";
+import { CategorySettings } from "@/components/CategorySettings";
 import { EveningNudgeSettings } from "@/components/EveningNudgeSettings";
 import { ExportImport } from "@/components/ExportImport";
 import { HistoryTable } from "@/components/HistoryTable";
@@ -126,6 +127,7 @@ export default function Home() {
                 <ExportImport exportData={data.exportData} importData={data.importData} />
                 <EveningNudgeSettings />
                 <PulseSettings enabled={data.pulseOptIn} onChange={data.setPulseOptIn} />
+                <CategorySettings />
               </div>
             ) : null}
             {tab !== "manage" ? (
