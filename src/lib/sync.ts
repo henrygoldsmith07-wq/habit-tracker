@@ -1,6 +1,6 @@
 /**
  * The offline replay engine, extracted from the React hook so its behaviour
- * is testable without a browser or a Supabase project.
+ * is testable without a browser or a running database.
  *
  * Semantics (deliberately small and documented):
  *  - Writes replay in queue order; the queue stops at the first retryable

@@ -170,8 +170,56 @@ export async function requireUser(
 
 // ---------- naive per-IP throttle for credential endpoints ----------
 
+/**
+ * Per-IP attempt counter, in process memory.
+ *
+ * Honest limits of this design, which a real deployment must account for:
+ *
+ *  - It is per-process, so on serverless (or behind a load balancer with N
+ *    instances) each instance keeps its own counters and the effective limit
+ *    is N times the configured one. Enforce this at the edge/proxy if the
+ *    instance count is unbounded.
+ *  - The key comes from `x-forwarded-for`, which a client can forge. Rotating
+ *    that header yields a fresh counter, so this raises the cost of a
+ *    credential-stuffing run but is not a hard block against a motivated
+ *    attacker. It also means the counters below are only as trustworthy as
+ *    the proxy in front of the app.
+ *
+ * It is on by default with no configuration, and the alternative — no limiter
+ * at all — is strictly worse. A durable store (Postgres/Redis) is the fix if
+ * this ever faces the public internet.
+ */
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Drops windows that have already expired, returning how many were removed.
+ *
+ * Without this the map only ever grows: a client presenting a fresh
+ * `x-forwarded-for` on every request mints a new entry, and without a sweep
+ * each one is retained for the life of the process — unbounded growth driven
+ * entirely by an unauthenticated caller. `unref()` means a pending sweep never
+ * holds the process open.
+ */
+export function sweepExpired(now: number): number {
+  let removed = 0;
+  for (const [ip, entry] of attempts) {
+    if (entry.resetAt < now && attempts.delete(ip)) removed += 1;
+  }
+  return removed;
+}
+
+const sweep = setInterval(() => void sweepExpired(Date.now()), WINDOW_MS);
+sweep.unref?.();
+
+/**
+ * How many IPs the limiter is currently tracking. Exposed for the eviction
+ * test and for operational diagnostics ("is this map growing?"), not for
+ * routing decisions.
+ */
+export function rateLimiterTrackedIps(): number {
+  return attempts.size;
+}
 
 /**
  * Attempts allowed per IP per window. The shipped default is what production

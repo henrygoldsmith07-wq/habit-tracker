@@ -23,18 +23,10 @@ test.describe("auth flows", () => {
     // matrix run the throttle may answer instead of the credential check.
     const accepted = testInfo.project.name === "chromium" || testInfo.project.name === "firefox";
     await page.context().clearCookies();
-    page.on("request", (r) => {
-      if (r.url().includes("/api/")) console.log("[req]", r.method(), r.url());
-    });
-    page.on("requestfailed", (r) => {
-      if (r.url().includes("/api/")) console.log("[reqfail]", r.method(), r.url(), r.failure()?.errorText);
-    });
     await gotoApp(page);
     await page.getByLabel("Email").fill("someone@test.local");
     await page.getByLabel("Password").fill("definitely-wrong");
     await page.getByRole("button", { name: "Sign in" }).click();
-    // eslint-disable-next-line no-console
-    console.log("[debug-alert]", testInfo.project.name, JSON.stringify(await page.getByRole("alert").allInnerTexts()));
     if (accepted) {
       await expect(page.getByText(/Invalid email or password/i)).toBeVisible({ timeout: 10_000 });
     } else {

@@ -1,10 +1,13 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { readCategoryLabels, readCategoryOptIn, writeCategoryOptIn } from "@/lib/categoryStore";
 import { localCategory } from "@/lib/categories";
 
 /** Opt-in toggle for optional cloud enrichment of habit categories. */
 export function CategorySettings() {
+  // localStorage is read once in the state initialiser. The old code also
+  // re-read it in a mount effect, which is the same value the initialiser
+  // already produced and only bought a redundant cascading render.
   const [enabled, setEnabled] = useState<boolean>(() => {
     try {
       return readCategoryOptIn();
@@ -12,11 +15,6 @@ export function CategorySettings() {
       return false;
     }
   });
-  useEffect(() => {
-    try {
-      setEnabled(readCategoryOptIn());
-    } catch { /* off */ }
-  }, []);
   return (
     <section aria-labelledby="category-settings-title" className="rounded-xl border border-line bg-surface p-4">
       <div className="flex items-start gap-3">
@@ -52,32 +50,23 @@ export function CategorySettings() {
 }
 
 export function CategoryBadge({ name }: { name: string }) {
-  const [label, setLabel] = useState<string>(() => {
+  // The label is a pure, synchronous function of `name` plus the stored label
+  // map, so it is derived during render instead of being copied into state by
+  // an effect. The previous effect re-read localStorage on mount and on every
+  // rename and pushed the result through setState — a cascading render that
+  // always produced the value the initialiser had already computed.
+  const label = useMemo(() => {
+    try {
+      const hit = readCategoryLabels()[name.trim().toLowerCase()];
+      if (typeof hit === "string" && hit) return hit;
+    } catch {
+      // Blocked or corrupted storage falls through to the local guess.
+    }
     try {
       return localCategory(name).label;
     } catch {
       return "other";
     }
-  });
-  useEffect(() => {
-    let live = true;
-    try {
-      const stored = readCategoryLabels();
-      const hit = stored[name.trim().toLowerCase()];
-      const next = typeof hit === "string" && hit ? hit : localCategory(name).label;
-      if (live) setLabel(next);
-    } catch {
-      if (live) {
-        try {
-          setLabel(localCategory(name).label);
-        } catch {
-          setLabel("other");
-        }
-      }
-    }
-    return () => {
-      live = false;
-    };
   }, [name]);
   return (
     <span className="rounded-full border border-line bg-bg px-2 py-0.5 text-[11px] text-ink3" title="Optional organisation label — never affects streaks or targets">

@@ -1,4 +1,7 @@
-/** Row shapes as Supabase returns them (snake_case, as in the schema). */
+/**
+ * Row shapes as the database returns them (snake_case, as in the schema).
+ * These mirror the tables in supabase/migrations/0001_initial_schema.sql.
+ */
 export interface DbHabit {
   id: string;
   user_id: string;
@@ -13,7 +16,7 @@ export interface DbHabit {
 export interface DbCheckin {
   id: string;
   habit_id: string;
-  /** The local calendar day — Supabase returns `date` columns as "YYYY-MM-DD". */
+  /** The local calendar day — stored as "YYYY-MM-DD", never an instant. */
   day: string;
   completed: boolean;
   created_at: string;

@@ -1,12 +1,13 @@
 /**
  * The local Pulse mirror and its opt-in flag.
  *
- * Habit keeps its rows in Supabase, so unlike the other first-party apps there
- * is no native localStorage state for Pulse to read. Instead the hook mirrors
- * every loaded habit and check-in under a shared key (`habit-tracker-state-v1`),
- * and Pulse's same-origin connector reads that key — same as Forq, just
- * written rather than intrinsic. The `day` field is this device's local today
- * at mirror time; Pulse uses it to stop synthesising before the day is over.
+ * Habit keeps its rows in its own database, so unlike the other first-party
+ * apps there is no native localStorage state for Pulse to read. Instead the
+ * hook mirrors every loaded habit and check-in under a shared key
+ * (`habit-tracker-state-v1`), and Pulse's same-origin connector reads that
+ * key — same as Forq, just written rather than intrinsic. The `day` field is
+ * this device's local today at mirror time; Pulse uses it to stop
+ * synthesising before the day is over.
  *
  * The mirror is gated by an opt-in flag under its own key, so revoking it
  * stops the data flow at the source: the flag is what Pulse's connector

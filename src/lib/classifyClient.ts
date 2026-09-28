@@ -30,7 +30,7 @@ export async function classifyHabitNames(
   }
   if (!optedIn) return local;
   const cached = readCategoryLabels(opts?.storage);
-  let merged: CategoryResult[] = local.map((entry, i) => {
+  const merged: CategoryResult[] = local.map((entry, i) => {
     const hit = cached[cacheKey(clean[i] ?? "")];
     if (typeof hit === "string" && isHabitCategory(hit)) {
       return { item: entry.item, label: hit, confidence: 1, source: "cache" as const };

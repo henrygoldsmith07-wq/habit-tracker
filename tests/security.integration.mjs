@@ -85,6 +85,14 @@ describe("security self-audit", () => {
       assert.match(read(route), /rateLimited/, `${route} needs throttling`);
     }
   });
+  test("the rate limiter evicts expired windows instead of growing forever", () => {
+    // An unauthenticated caller controls the limiter's key, so an unbounded map
+    // is a memory-exhaustion lever. Eviction must exist and run on a timer.
+    assert.match(authServer, /function sweepExpired/, "expired windows must be reclaimable");
+    assert.match(authServer, /setInterval\([\s\S]*?sweepExpired/, "eviction must run on a timer");
+    assert.match(authServer, /\.unref\?\.\(\)/, "the sweep must not hold the process open");
+  });
+
 
   test("account deletion verifies what it removed instead of assuming", () => {
     const dbLayer = read("src/lib/db.ts");
