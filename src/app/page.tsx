@@ -10,6 +10,7 @@ import { ExportImport } from "@/components/ExportImport";
 import { HistoryTable } from "@/components/HistoryTable";
 import { ManageList } from "@/components/ManageList";
 import { PulseSettings } from "@/components/PulseSettings";
+import { RhythmSummary } from "@/components/RhythmSummary";
 import { TodayList } from "@/components/TodayList";
 import { useAuth } from "@/lib/auth";
 import { useHabitData } from "@/lib/data";
@@ -113,7 +114,12 @@ export default function Home() {
         {!data.loading ? (
           <>
             {tab === "today" ? <TodayList views={active} today={data.today} toggle={data.toggle} /> : null}
-            {tab === "history" ? <HistoryTable views={data.views} /> : null}
+            {tab === "history" ? (
+              <div className="space-y-6">
+                <HistoryTable views={data.views} />
+                <RhythmSummary views={data.views} />
+              </div>
+            ) : null}
             {tab === "manage" ? (
               <div className="space-y-6">
                 <button
