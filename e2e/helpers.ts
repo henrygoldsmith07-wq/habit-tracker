@@ -5,7 +5,7 @@ import { expect, type Page } from "@playwright/test";
  * fresh account through the actual /api/auth/signup route handler — the
  * session cookie lands in the browser context and every later navigation is
  * signed in. Unique emails per call keep parallel workers isolated even
- * though they share one dev server (and one SQLite file).
+ * though they share one dev server (and one database).
  */
 
 const PASSWORD = "e2e-password-123";

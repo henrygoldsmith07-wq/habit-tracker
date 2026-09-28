@@ -15,8 +15,10 @@
  * outright. Consent lives in the app and is read by Pulse — one source of
  * truth, never two that can disagree.
  *
- * Schema contract (keep in step with `createHabitSameOriginConnector` in
- * apps/pulse/src/connectors/habit.ts):
+ * Schema contract. The consuming reader is Pulse's
+ * `createHabitSameOriginConnector`, which lives in the Pulse app's own
+ * repository (apps/pulse/src/connectors/habit.ts) — this repository is the
+ * standalone habit-tracker and does not contain that path:
  *  - Row shapes are exactly what Pulse's reader expects: habits keep
  *    snake_case columns; checkins keep {habit_id, day, completed}.
  *  - `schemaVersion` is additive: readers that predate it ignore it, and it

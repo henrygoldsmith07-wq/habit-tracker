@@ -114,6 +114,31 @@ recording timezone for event provenance. Turning it off deletes the mirror
 and sets the flag Pulse checks — the flow stops at the source. No database
 credentials are shared; Pulse reads only what this device's browser holds.
 
+## Optional habit categories (the only third-party call)
+
+Habit can label your habits with a category (study, exercise, sleep, …) for
+organisation only. Two paths, and it is worth being precise about which is
+which:
+
+- **On-device keywords, always.** A name is matched against a small local
+  keyword list. Nothing is sent anywhere. This is the whole feature when the
+  toggle below is off.
+- **classifier.dev, only if you explicitly opt in.** The Manage tab has a
+  "Habit categories" toggle, **off by default**. While on, habit *names* the
+  local keyword match could not place are sent to `classifier.dev` through a
+  validating proxy. Turning it off deletes every stored label.
+
+What is never sent, in either mode: check-ins, targets, streaks, floors,
+exports, ids, or any telemetry. Categories are display-only and are never read
+by streak maths, adaptive floors, or the resilience ledger — there is a test
+that fails if that ever changes. Nothing needs to be configured: with no env
+vars set the cloud path is present but dormant, and stays dormant until you
+flip the toggle.
+
+Full boundary, including the guarantees table and the env vars
+(`CLASSIFIER_API_KEY`, `CLASSIFIER_TIER`, …), is in
+[`docs/CLASSIFIER.md`](docs/CLASSIFIER.md).
+
 ## Tests
 
 ```bash
