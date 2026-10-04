@@ -29,6 +29,28 @@ describe("import/export robustness", () => {
     expect(validateImport({ ...exp, version: EXPORT_SCHEMA_VERSION + 1 }).ok).toBe(false);
   });
 
+  it("carries no account identifier, so the bundle stays portable", () => {
+    // The export is documented as portable across accounts and devices, and the
+    // caller omits the top-level userId to that end. The per-habit user_id has
+    // to go too: nothing on the import path reads it (ownership is reassigned
+    // to the importing account), so it was pure leakage of an internal id into
+    // a file the user is invited to keep and share.
+    const exp = buildExport({
+      habits: [{ ...habit, user_id: "SECRET-ACCOUNT-ID" }],
+      checkins: [checkin("c1", "2025-07-01")],
+      pulseOptIn: false,
+      userId: "SECRET-ACCOUNT-ID",
+    });
+
+    expect(exp.userId).toBeUndefined();
+    expect(JSON.stringify(exp)).not.toContain("SECRET-ACCOUNT-ID");
+    for (const h of exp.habits) expect(h.user_id).toBe("");
+    // Still a valid bundle, and the habit id that makes restore merge rather
+    // than duplicate is preserved.
+    expect(validateImport(exp).ok).toBe(true);
+    expect(exp.habits[0]?.id).toBe("h1");
+  });
+
   it("accepts a name at the 80-char limit and rejects one beyond", () => {
     const edge = { ...habit, name: "x".repeat(80) };
     expect(validateImport({ version: 1, exportedAt: new Date().toISOString(), habits: [edge], checkins: [], settings: { pulseOptIn: false } }).ok).toBe(true);

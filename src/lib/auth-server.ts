@@ -26,17 +26,47 @@ export const MIN_PASSWORD_LENGTH = 8;
 
 // ---------- passwords ----------
 
+/** Bytes produced by hashPassword's scrypt call. */
+const HASH_BYTES = 64;
+/** Bytes produced by randomBytes(16) in hashPassword. */
+const SALT_BYTES = 16;
+
 export function hashPassword(password: string): string {
-  const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, 64);
+  const salt = randomBytes(SALT_BYTES);
+  const hash = scryptSync(password, salt, HASH_BYTES);
   return `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`;
 }
 
+/**
+ * Decodes a hex field, or null when it is not a whole, exact-length byte string.
+ *
+ * `Buffer.from(s, "hex")` does not fail on bad input — it decodes every valid
+ * pair it reaches and silently stops at the first invalid one. "zz" and
+ * "ab:zz" therefore both decode to an empty or short buffer rather than
+ * throwing, which is exactly the case that must not be treated as a valid
+ * stored hash.
+ */
+function decodeHexField(value: string, expectedBytes: number): Buffer | null {
+  if (!/^[0-9a-f]*$/i.test(value)) return null;
+  if (value.length !== expectedBytes * 2) return null;
+  const decoded = Buffer.from(value, "hex");
+  return decoded.length === expectedBytes ? decoded : null;
+}
+
 export function verifyPassword(password: string, stored: string): boolean {
-  const [scheme, saltHex, hashHex] = stored.split(":");
-  if (scheme !== "scrypt" || !saltHex || !hashHex) return false;
-  const expected = Buffer.from(hashHex, "hex");
-  const actual = scryptSync(password, Buffer.from(saltHex, "hex"), expected.length);
+  const parts = stored.split(":");
+  if (parts.length !== 3) return false;
+  const [scheme, saltHex, hashHex] = parts;
+  if (scheme !== "scrypt") return false;
+  const salt = decodeHexField(saltHex, SALT_BYTES);
+  const expected = decodeHexField(hashHex, HASH_BYTES);
+  // A hash that cannot be decoded at the exact shape hashPassword writes is
+  // not a credential we can check. Returning false here is the whole reason
+  // this guard exists: with a zero-length `expected`, scrypt also returns zero
+  // bytes and timingSafeEqual would report two empty buffers as equal,
+  // authenticating ANY password against a malformed stored hash.
+  if (!salt || !expected) return false;
+  const actual = scryptSync(password, salt, HASH_BYTES);
   return timingSafeEqual(expected, actual);
 }
 

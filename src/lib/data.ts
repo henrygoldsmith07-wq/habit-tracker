@@ -30,7 +30,8 @@ import {
   enqueue,
   notifyDataChanged,
   readQueue,
-} from "./storage";import { runSyncQueue, type SyncAdapter, type SyncError } from "./sync";
+} from "./storage";
+import { runSyncQueue, type SyncAdapter, type SyncError } from "./sync";
 import { buildExport, exportableRows, parseImportJSON } from "./exportImport";
 import type { DbCheckin, DbHabit } from "./types";
 

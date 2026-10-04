@@ -10,9 +10,27 @@
 export const EVENING_NUDGE_KEY = "habit-tracker-evening-nudge";
 export const EVENING_NUDGE_HOUR = 18;
 
+/**
+ * Resolves which storage to read, honouring an explicit override.
+ *
+ * `explicit !== undefined` rather than `explicit ?? …`: with `??`, passing an
+ * explicit `null` to mean "no storage" would fall through to
+ * `globalThis.localStorage` and read the real thing. Every other storage helper
+ * in this app (`mirror.resolveStorage`, `safeStorage`) treats an explicit
+ * value as authoritative, and tests rely on being able to pass `null`.
+ */
+function nudgeStorage(explicit?: Pick<Storage, "getItem"> | null): Pick<Storage, "getItem"> | null {
+  if (explicit !== undefined) return explicit;
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function readEveningNudge(explicit?: Pick<Storage, "getItem"> | null): boolean {
   try {
-    const storage = explicit ?? globalThis.localStorage ?? null;
+    const storage = nudgeStorage(explicit);
     return storage?.getItem(EVENING_NUDGE_KEY) === "1";
   } catch {
     return false;
