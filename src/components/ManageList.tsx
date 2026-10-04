@@ -56,13 +56,20 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
         ) : (
           <ul className="space-y-2">
             {active.map((view) => (
-              <li key={view.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+              <li
+                key={view.id}
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface px-4 py-3"
+              >
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{view.name}</span>
+                {/* Name and stats stack, so the name keeps its width on a narrow
+                    phone instead of being squeezed to nothing by its siblings. */}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{view.name}</div>
+                  <div className="text-xs text-ink3">
+                    {view.targetPerWeek}d/wk · {view.weekStreak} wk record
+                  </div>
+                </div>
                 <CategoryBadge name={view.name} />
-                <span className="text-xs text-ink3">
-                  {view.targetPerWeek}d/wk · {view.weekStreak} wk record
-                </span>
                 <button
                   type="button"
                   onClick={() => setEditingId(view.id)}
