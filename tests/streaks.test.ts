@@ -116,6 +116,44 @@ describe("adaptivePlan", () => {
     expect(plan).toMatchObject({ state: "steady", targetUnreachable: false });
   });
 
+  it("measures pace against each past week's own day-of-week shape", () => {
+    // Thursday/Saturday/Sunday habit, four weeks running, target 4. By Tuesday
+    // this person has done one session. Under a straight-line estimate the
+    // target for "by now" would still be the full 4, so one check-in reads as
+    // badly behind pace and the week gets a lowered floor. Judging each past
+    // week at its own day-of-week instead, one session by Tuesday is exactly
+    // on plan.
+    //
+    // These two assertions were verified to differ from a build that derives
+    // the cutoff from the current week: that build returns protect/floor 1 here.
+    const history = [
+      ...days("2025-08-10", [0, 4, 5, 6]),
+      ...days("2025-08-17", [0, 4, 5, 6]),
+      ...days("2025-08-24", [0, 4, 5, 6]),
+      ...days("2025-08-31", [1]),
+    ];
+
+    const plan = adaptivePlan(4, history, "2025-09-02"); // Tuesday, 1 done
+
+    expect(plan.remainingToTarget).toBe(3);
+    expect(plan).toMatchObject({ state: "steady", targetUnreachable: false });
+  });
+
+  it("still lowers the floor for a genuinely tight back-loaded week", () => {
+    // Same rhythm and target, but nothing logged by Wednesday: the week really
+    // is behind, and the rhythm-aware estimate must not whitewash that.
+    const history = [
+      ...days("2025-08-10", [0, 4, 5, 6]),
+      ...days("2025-08-17", [0, 4, 5, 6]),
+      ...days("2025-08-24", [0, 4, 5, 6]),
+    ];
+
+    const plan = adaptivePlan(4, history, "2025-09-03"); // Wednesday, 0 done
+
+    expect(plan.remainingToTarget).toBe(4);
+    expect(plan).toMatchObject({ state: "protect", targetUnreachable: false });
+  });
+
   it("flags a target that has sat above recent pace for weeks", () => {
     // Six weeks sustained at 2/week against a 4/week target.
     const history = [

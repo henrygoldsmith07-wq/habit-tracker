@@ -83,7 +83,7 @@ export function adaptivePlan(
   };
   const completedWeeks = inScope.filter((week) => week.weekStart < currentWeekStart).slice(-RECENT_WEEKS);
 
-  // Sunday-start week, today included: Monday has 7 days left, Sunday has 1.
+  // Sunday-start week, today included: Sunday has 7 days left, Saturday has 1.
   const elapsedDays = parseISO(todayISO).getDay() + 1;
   const daysLeftInWeek = 8 - elapsedDays;
   const remainingToTarget = Math.max(0, normalTarget - currentWeek.count);
@@ -175,7 +175,6 @@ function expectedByElapsed(
   normalTarget: number,
 ): number {
   const done = new Set(completedDays);
-  const byNowCutoff = addDays(currentWeekStart, elapsedDays - 1);
   let shareSum = 0;
   let weeksCounted = 0;
   // Three most recent fully-past weeks that have at least one check-in.
@@ -183,6 +182,11 @@ function expectedByElapsed(
     const weekStart = addDays(currentWeekStart, -back * 7);
     if (weekStart > todayISO) continue;
     const weekEnd = addDays(weekStart, 6);
+    // The cutoff belongs to THIS week: "what had they done by this day of the
+    // week?". Deriving it from the current week instead would put every past
+    // day before the cutoff, making each week look 100% complete and collapsing
+    // the estimate to the full target — i.e. no rhythm awareness at all.
+    const byNowCutoff = addDays(weekStart, elapsedDays - 1);
     let weekTotal = 0;
     let weekByNow = 0;
     for (const day of done) {
