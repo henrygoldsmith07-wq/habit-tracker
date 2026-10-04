@@ -27,6 +27,25 @@ export function todayISO(): string {
   return toISODate(new Date());
 }
 
+/**
+ * The local calendar day on which a stored UTC instant happened.
+ *
+ * `created_at` is an instant ("2025-09-06T18:30:00.000Z"), not a calendar label.
+ * Slicing its first ten characters yields the *UTC* date, which is the wrong day
+ * for anyone whose local calendar has already rolled over — and that would put
+ * the habit's first week in the wrong bucket for the ledger. The whole log is
+ * local-day based, so the creation instant is converted to the local day the
+ * person actually created it on.
+ *
+ * Values that are already "YYYY-MM-DD" labels are passed through untouched.
+ */
+export function localDayOf(instant: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(instant)) return instant;
+  const parsed = new Date(instant);
+  if (Number.isNaN(parsed.getTime())) return instant.slice(0, 10);
+  return toISODate(parsed);
+}
+
 /** Parses "YYYY-MM-DD" as a *local* date (never UTC). */
 export function parseISO(iso: string): Date {
   const [year, month, day] = iso.split("-").map(Number);

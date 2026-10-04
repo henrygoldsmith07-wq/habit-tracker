@@ -3,7 +3,7 @@
 import type { HabitView } from "@/lib/data";
 import { AdaptiveSummary } from "./AdaptiveSummary";
 import { EveningNudgeLine } from "./EveningNudge";
-import { floorLine } from "@/lib/limits";
+import { nextStep } from "@/lib/nextstep";
 import { ResilienceSummary } from "./ResilienceSummary";
 
 interface TodayListProps {
@@ -30,6 +30,7 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
       <ul className="space-y-3">
         {views.map((view) => {
           const adapting = view.adaptive.state !== "steady";
+          const metTarget = view.adaptive.remainingToTarget === 0;
           const pct = Math.min(100, Math.round((view.weekCount / view.targetPerWeek) * 100));
           return (
             <li key={view.id} className="flex items-center gap-4 rounded-xl border border-line bg-surface p-4">
@@ -52,12 +53,19 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
                   <span className="truncate font-medium">{view.name}</span>
                 </div>
-                <p className="mt-1 text-lg font-semibold tabular-nums" aria-live="polite">
+                <p
+                  className={`mt-1 text-lg font-semibold tabular-nums ${metTarget ? "text-success" : ""}`}
+                  aria-live="polite"
+                >
                   {view.weekCount}/{view.targetPerWeek} this week
                 </p>
-                {adapting ? (
-                  <p className="mt-0.5 text-sm text-ink2">
-                    {floorLine(view.adaptive.floor, view.adaptive.normalTarget)}
+                {/* The one next action worth taking, in plain words. Shown for every
+                    habit so the app always answers "what now?" — including when the
+                    answer is that nothing more is needed. */}
+                <p className="mt-0.5 text-sm text-ink2">{nextStep(view.adaptive)}</p>
+                {adapting && view.adaptive.state === "recover" && view.adaptive.nextFloor !== null ? (
+                  <p className="mt-0.5 text-xs text-ink3">
+                    Next step back up: {view.adaptive.nextFloor} a week, then {view.adaptive.normalTarget}.
                   </p>
                 ) : null}
                 <div

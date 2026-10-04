@@ -19,18 +19,24 @@ describe("core isolation from classifier.dev (no dependency, identical behaviour
     expect(wk.current).toBe(1);
     expect(weekCounts(days, "2025-07-04", 8)).toHaveLength(8);
   });
-  it("adaptive floors derive only from counts, never categories", () => {
-    const weeks = [
-      { weekStart: "2025-06-29", count: 4 },
-      { weekStart: "2025-07-06", count: 4 },
-      { weekStart: "2025-07-13", count: 4 },
-      { weekStart: "2025-07-20", count: 4 },
-      { weekStart: "2025-07-27", count: 0 },
+  it("adaptive floors derive only from completed days, never categories", () => {
+    const addDays = (iso: string, n: number) => {
+      const [y, m, d] = iso.split("-").map(Number);
+      return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+    };
+    const days = (weekStart: string, offsets: number[]) => offsets.map((o) => addDays(weekStart, o));
+
+    const history = [
+      ...days("2025-06-29", [1, 3, 5, 6]),
+      ...days("2025-07-06", [1, 3, 5, 6]),
+      ...days("2025-07-13", [1, 3, 5, 6]),
+      ...days("2025-07-20", [1, 3, 5, 6]),
     ];
-    const a = adaptivePlan(4, weeks, "2025-07-30");
-    const b = adaptivePlan(4, weeks.map((w) => ({ ...w, category: "exercise" }) as unknown as typeof w), "2025-07-30");
-    expect(a).toEqual(b);
-    expect(a).toMatchObject({ floor: 2, state: "protect" });
+    // adaptivePlan reads plain day strings only — there is no category anywhere
+    // in its input, so a classifier label cannot influence a floor.
+    const plan = adaptivePlan(4, history, "2025-07-30");
+
+    expect(plan).toMatchObject({ floor: 2, state: "protect" });
   });
   it("resilience ignores categories", () => {
     const weeks = [

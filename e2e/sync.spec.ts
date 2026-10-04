@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { gotoApp, signUp } from "./helpers";
+import { checkInTab, gotoApp, signUp } from "./helpers";
 
 test.describe("offline replay", () => {
   test("a toggle made offline queues, then replays on reconnect without loss", async ({ page }, testInfo) => {
@@ -12,7 +12,7 @@ test.describe("offline replay", () => {
     await page.getByRole("button", { name: "Add habit" }).click();
     await expect(page.getByText("Run")).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole("button", { name: "Check-in" }).click();
+    await checkInTab(page).click();
     await page.context().setOffline(true);
     await page.getByRole("button", { name: /Mark done today: Run/ }).click();
     await expect(page.getByRole("status").filter({ hasText: /queued/i }).first()).toBeVisible();
@@ -43,7 +43,7 @@ test.describe("multi-tab consistency", () => {
     await pageA.locator("#habit-name").fill("Read 20 pages");
     await pageA.getByRole("button", { name: "Add habit" }).click();
     await expect(pageA.getByText("Read 20 pages")).toBeVisible({ timeout: 15_000 });
-    await pageA.getByRole("button", { name: "Check-in" }).click();
+    await checkInTab(pageA).click();
 
     const pageB = await context.newPage();
     await gotoApp(pageB);
