@@ -3,10 +3,20 @@
 import type { HabitView } from "@/lib/data";
 import { RESILIENCE_MIN_WEEKS } from "@/lib/limits";
 
+/**
+ * The resilience ledger.
+ *
+ * Buried by design: it only appears once there are enough completed weeks for
+ * continuity to mean anything (week 4+). Before that it returns nothing — no
+ * empty states, no teasers.
+ *
+ * Its job is to record whether a habit survived interruptions, so it leads with
+ * the facts that matter for survival rather than a score: how long the habit
+ * stayed alive, and whether it came back after an empty week. Survival alone
+ * cannot tell a restart from a drift-away, and scoring those two people
+ * identically is what makes a habit tracker feel punitive.
+ */
 export function ResilienceSummary({ views }: { views: readonly HabitView[] }) {
-  // Buried by design: the ledger only appears once there are enough completed
-  // weeks for continuity to mean anything (week 4+). Before that it returns
-  // nothing — no empty states, no teasers.
   const withHistory = views.filter((view) => view.resilience.observedWeeks >= RESILIENCE_MIN_WEEKS);
   if (withHistory.length === 0) return null;
 
@@ -19,7 +29,8 @@ export function ResilienceSummary({ views }: { views: readonly HabitView[] }) {
             Consistency that survives real life
           </h2>
           <p className="mt-1 max-w-xl text-sm text-ink2">
-            A check-in keeps a difficult week alive. This is a record of continuity, not another streak to protect.
+            A check-in keeps a difficult week alive, and coming back after an empty one counts just as much. This is a
+            record of continuity, not another streak to protect.
           </p>
         </div>
         <span className="shrink-0 rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-success">
@@ -29,8 +40,8 @@ export function ResilienceSummary({ views }: { views: readonly HabitView[] }) {
 
       <ul className="mt-4 grid gap-2 sm:grid-cols-2">
         {withHistory.map((view) => {
-          const { observedWeeks, survivedWeeks, metWeeks, difficultWeeks, survivalRate } = view.resilience;
-          const width = Math.round(survivalRate * 100);
+          const { observedWeeks, survivedWeeks, metWeeks, difficultWeeks, longestAliveRun, longestGap, returnedAfterMissWeeks, returnableMissWeeks } =
+            view.resilience;
           return (
             <li key={view.id} className="rounded-lg border border-success/30 bg-surface/80 px-3 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
@@ -42,17 +53,26 @@ export function ResilienceSummary({ views }: { views: readonly HabitView[] }) {
                   {survivedWeeks}/{observedWeeks} survived
                 </span>
               </div>
-              <div
-                className="mt-2 h-1.5 overflow-hidden rounded-full bg-line"
-                role="progressbar"
-                aria-label={`Resilience ledger for ${view.name}`}
-                aria-valuenow={width}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuetext={`${survivedWeeks} of ${observedWeeks} completed weeks survived`}
-              >
-                <div className="h-full rounded-full bg-success transition-all" style={{ width: `${width}%` }} />
-              </div>
+              <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-ink2">
+                <div className="flex justify-between gap-1">
+                  <dt>Longest alive</dt>
+                  <dd className="tabular-nums font-medium text-ink">{longestAliveRun}w</dd>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <dt>Longest gap</dt>
+                  <dd className="tabular-nums font-medium text-ink">{longestGap}w</dd>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <dt>Came back</dt>
+                  <dd className="tabular-nums font-medium text-ink">
+                    {returnableMissWeeks === 0 ? "—" : `${returnedAfterMissWeeks}/${returnableMissWeeks}`}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-1">
+                  <dt>Met target</dt>
+                  <dd className="tabular-nums font-medium text-ink">{metWeeks}w</dd>
+                </div>
+              </dl>
               <p className="mt-1.5 text-xs text-ink3">
                 {difficultWeeks > 0
                   ? `${difficultWeeks} difficult ${difficultWeeks === 1 ? "week" : "weeks"} still counted as alive.`

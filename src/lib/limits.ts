@@ -9,15 +9,6 @@
 export const MAX_ACTIVE_HABITS = 5;
 
 /**
- * One-line difficult-week explanation. The floor is temporary, the goal
- * never moves. Example: floor 2, normal 4 ->
- * "this week 2 is enough; the goal stays 4".
- */
-export function floorLine(floor: number, normalTarget: number): string {
-  return `this week ${floor} is enough; the goal stays ${normalTarget}`;
-}
-
-/**
  * The resilience ledger stays hidden until there is enough history for it
  * to mean anything: 4 completed weeks.
  */

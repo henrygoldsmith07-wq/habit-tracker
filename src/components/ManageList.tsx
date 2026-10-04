@@ -61,7 +61,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{view.name}</span>
                 <CategoryBadge name={view.name} />
                 <span className="text-xs text-ink3">
-                  {view.targetPerWeek}d/wk · best {view.best}
+                  {view.targetPerWeek}d/wk · {view.weekStreak} wk record
                 </span>
                 <button
                   type="button"

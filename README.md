@@ -18,17 +18,35 @@ it happened. So Habit:
   habit. The weekly bar is what moves, and streaks are counted in weeks met,
   not days chained.
 - **keeps a week's streak alive until the week is over.** A habit short of its
-  target on Wednesday hasn't broken anything yet.
+  target on Wednesday hasn't broken anything yet. The History tab draws the
+  current week as still open, never as a result.
 - **archives rather than deletes.** A habit you dropped can be restored with
   its whole history; deletion is explicit and two-click.
-- **shows the history, not a score.** The 8-week table is counts vs target per
-  week — information, not judgement.
-- **adapts the minimum, not the ambition.** When the current week falls behind
-  the recent pace, Habit detects a difficult stretch and creates a temporary
-  floor. A 4-day target can become a 2-day floor for that week while the
-  long-term target stays 4. When things normalise, the floor steps back up:
-  2 → 3 → 4.
-- **records resilience, not just perfection.** The resilience ledger distinguishes a target met, a difficult week kept alive by any check-in, and an empty week.
+- **shows the history, not a score.** The history table is counts vs target per
+  week — information, not judgement. It reports the *weekly* record, not the
+  longest run of consecutive days: a steady 3×/week habit has a daily best of
+  1 and a weekly record of twenty, and only the second is a true fact about it.
+- **adapts the minimum, not the ambition.** When the current week falls behind,
+  Habit detects a difficult stretch and creates a temporary floor. A 4-day
+  target can become a 2-day floor for that week while the long-term target
+  stays 4. When things normalise, the floor steps back up: 2 → 3 → 4.
+- **only calls a week difficult when it really is.** "Behind pace" is measured
+  against the shape of *your own* recent weeks, so a habit kept on Saturday and
+  Sunday is not branded a failure on a Tuesday. A floor is also capped at what
+  the days that remain can actually deliver — the app will never promise "3 this
+  week" on a Saturday when three are no longer possible, and says plainly when
+  the target has become out of reach.
+- **records resilience, not just perfection.** The resilience ledger
+  distinguishes a target met, a difficult week kept alive by any check-in, and
+  an empty week — and records whether the habit *came back* after an empty one,
+  how long it stayed alive, and what its longest gap was. Survival alone cannot
+  tell a restart from a drift-away.
+- **always answers "what now?"** Each habit shows one plain sentence: what is
+  still owed, how many days remain, or — when the week is met — "nothing more
+  needed until Sunday." It is arithmetic, never a reward.
+- **names the sustainable pace when a target stops fitting.** If several recent
+  weeks land below your target, Habit says what your weeks have actually been
+  averaging and points at Manage. It never lowers your goal behind your back.
 
 The objective is simple: never let a difficult week turn into abandonment.
 The adaptive floor is derived from the weekly log, so there is no second target

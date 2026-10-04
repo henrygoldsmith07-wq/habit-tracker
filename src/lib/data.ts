@@ -15,7 +15,7 @@ import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { msUntilNextLocalMidnight, todayISO } from "./date";
 import { MAX_ACTIVE_HABITS } from "./limits";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
-import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "./streaks";
+import { weekCounts, weeklyStreak } from "./streaks";
 import {
   buildLocalMirror,
   clearLocalMirror,
@@ -46,12 +46,10 @@ export interface HabitView {
   createdAt: string;
   completedDays: Set<string>;
   doneToday: boolean;
-  streak: number;
-  best: number;
+  /** Consecutive weeks that reached the target. The headline metric. */
   weekStreak: number;
   bestWeekStreak: number;
   weekCount: number;
-  rate7: number;
   weeks: { weekStart: string; count: number }[];
   /** Derived temporary minimum; targetPerWeek remains the long-term target. */
   adaptive: AdaptivePlan;
@@ -560,14 +558,11 @@ export function useHabitData() {
         createdAt: habit.created_at,
         completedDays,
         doneToday: completedDays.has(today),
-        streak: currentStreak(done, today),
-        best: bestStreak(done),
         weekStreak: wk.current,
         bestWeekStreak: wk.best,
         weekCount,
-        rate7: completionRate(done, 7, today),
         weeks,
-        adaptive: adaptivePlan(habit.target_per_week, weeks, today, habit.created_at),
+        adaptive: adaptivePlan(habit.target_per_week, done, today, habit.created_at),
         resilience: resilienceProfile(habit.target_per_week, resilienceWeeks, today, habit.created_at),
       };
     });

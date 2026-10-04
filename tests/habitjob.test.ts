@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MAX_ACTIVE_HABITS, RESILIENCE_MIN_WEEKS, floorLine } from "../src/lib/limits";
+import { MAX_ACTIVE_HABITS, RESILIENCE_MIN_WEEKS } from "../src/lib/limits";
 import { shouldShowEveningNudge } from "../src/lib/nudge";
 
 describe("HabitJob product rules", () => {
   it("caps active habits at five", () => {
     expect(MAX_ACTIVE_HABITS).toBe(5);
-  });
-
-  it("explains a difficult week in one line with the goal intact", () => {
-    expect(floorLine(2, 4)).toBe("this week 2 is enough; the goal stays 4");
   });
 
   it("hides the resilience ledger until week four", () => {
