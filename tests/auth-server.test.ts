@@ -44,6 +44,36 @@ describe("password hashing", () => {
     expect(verifyPassword("x", "garbage")).toBe(false);
     expect(verifyPassword("x", "md5:aa:bb")).toBe(false);
   });
+
+  it("never authenticates against a stored hash that is not well-formed hex", () => {
+    // `Buffer.from(s, "hex")` silently decodes nothing when the input is not
+    // valid hex, so a corrupt row could otherwise reach `timingSafeEqual` as a
+    // zero-length expected hash. scrypt with keylen 0 returns zero bytes too,
+    // and two empty buffers compare equal — which authenticated ANY password.
+    const malformed = [
+      "scrypt:zz:zz",
+      "scrypt::",
+      "scrypt:ab:zz",
+      "scrypt:abc:",
+      "scrypt:00:00",
+      "scrypt:zz:zz:extra",
+      "scrypt:",
+      // Valid hex alphabet, wrong byte length.
+      `scrypt:${"ab".repeat(15)}:${"ab".repeat(64)}`,
+      `scrypt:${"ab".repeat(16)}:${"ab".repeat(32)}`,
+    ];
+    for (const stored of malformed) {
+      expect(verifyPassword("anything", stored), stored).toBe(false);
+      expect(verifyPassword("something else entirely", stored), stored).toBe(false);
+    }
+  });
+
+  it("still rejects a well-formed hash whose salt and hash were swapped", () => {
+    // Guards the length check against being so strict that it inverts: the
+    // decode path must remain a real verification, not a blanket rejection.
+    const [, salt, hash] = hashPassword("correct horse").split(":");
+    expect(verifyPassword("correct horse", `scrypt:${hash}:${salt}`)).toBe(false);
+  });
 });
 
 describe("registration & authentication", () => {

@@ -23,6 +23,13 @@ export function exportableRows(
 /**
  * Build a structured export containing habits, checkins, settings, version.
  * The export is the user's durable backup and import source.
+ *
+ * `user_id` is deliberately not carried into the bundle. The top-level field is
+ * already omitted by callers (the file should be portable across accounts and
+ * devices), and the import path already re-keys any id another account owns, so
+ * a per-habit account id would be pure leakage with no behaviour depending on
+ * it. Each habit row keeps its stable habit `id`, which is what makes restoring
+ * a backup merge rather than duplicate.
  */
 export function buildExport(args: {
   habits: DbHabit[];
@@ -34,7 +41,10 @@ export function buildExport(args: {
   return {
     version: EXPORT_SCHEMA_VERSION,
     exportedAt: args.exportedAt ?? new Date().toISOString(),
-    userId: args.userId ?? undefined,
+    // Ignored by design even when supplied: an export is a portable bundle, so
+    // no account identifier is written at either level. Kept in the signature
+    // so an existing caller passing it is not a type error.
+    userId: undefined,
     habits: args.habits.map(sanitizeHabit),
     checkins: args.checkins.map(sanitizeCheckin),
     settings: { pulseOptIn: Boolean(args.pulseOptIn) },
@@ -94,7 +104,11 @@ export function parseImportJSON(json: string): ImportResult {
 function sanitizeHabit(h: DbHabit): DbHabit {
   return {
     id: String(h.id),
-    user_id: String(h.user_id),
+    // Emptied rather than omitted: `DbHabit` requires the field, and an empty
+    // string is the honest value for "this bundle belongs to no account". The
+    // import route reassigns ownership to whoever imports, and the import
+    // validator already treats `user_id` as optional.
+    user_id: "",
     name: String(h.name).trim().slice(0, 80),
     target_per_week: clampInt(h.target_per_week, 1, 7, 3),
     colour: isHexColor(h.colour) ? h.colour : "#6366f1",
