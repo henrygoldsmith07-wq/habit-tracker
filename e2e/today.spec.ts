@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addHabitViaUi, gotoApp, signUp } from "./helpers";
+import { addHabitViaUi, checkInTab, gotoApp, signUp } from "./helpers";
 
 test.describe("authenticated Check-in tab", () => {
   test("signing up lands on the app and lists a habit end to end", async ({ page }) => {
@@ -12,7 +12,7 @@ test.describe("authenticated Check-in tab", () => {
     await expect(page.getByText(/No habits yet/i)).toBeVisible();
     await addHabitViaUi(page, "Read 20 pages");
 
-    await page.getByRole("button", { name: "Check-in" }).click();
+    await checkInTab(page).click();
     await expect(page.getByText("Read 20 pages")).toBeVisible();
   });
 
@@ -20,7 +20,7 @@ test.describe("authenticated Check-in tab", () => {
     await signUp(page);
     await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
-    await page.getByRole("button", { name: "Check-in" }).click();
+    await checkInTab(page).click();
 
     await page.getByRole("button", { name: /Mark done today: Read 20 pages/ }).click();
     const undo = page.getByRole("button", { name: /Undo today: Read 20 pages/ });
@@ -34,7 +34,7 @@ test.describe("authenticated Check-in tab", () => {
     await signUp(page);
     await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
-    await page.getByRole("button", { name: "Check-in" }).click();
+    await checkInTab(page).click();
 
     await page.getByRole("button", { name: /Mark done today: Read 20 pages/ }).click();
     const undo = page.getByRole("button", { name: /Undo today: Read 20 pages/ });

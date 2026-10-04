@@ -47,3 +47,17 @@ export async function addHabitViaUi(page: Page, name: string): Promise<void> {
   await page.getByRole("button", { name: "Add habit" }).click();
   await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 }
+
+/**
+ * The Check-in tab in the header navigation.
+ *
+ * Scoped to the nav rather than matched by name alone: the Manage screen also
+ * renders a "← Back to check-in" button, and `getByRole` name matching is a
+ * case-insensitive substring, so an unscoped "Check-in" matches both and fails
+ * Playwright's strict-mode check the moment a spec lands on the Manage tab.
+ */
+export function checkInTab(page: Page) {
+  return page
+    .getByRole("navigation", { name: "Sections" })
+    .getByRole("button", { name: "Check-in", exact: true });
+}
