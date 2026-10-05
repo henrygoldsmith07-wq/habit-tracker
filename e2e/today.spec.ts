@@ -6,10 +6,20 @@ test.describe("authenticated Check-in tab", () => {
     await signUp(page);
     await gotoApp(page);
     await expect(page.getByText(/Signed in as/)).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Habit" })).toBeVisible();
+    // exact, because the first-run card below also has "Habit" in its heading
+    // and a substring match would resolve to two elements.
+    await expect(page.getByRole("heading", { name: "Habit", exact: true })).toBeVisible();
 
-    // Empty state first — then a real add through Manage habits & settings.
-    await expect(page.getByText(/No habits yet/i)).toBeVisible();
+    // A new account is told what makes this different before it is asked to
+    // do anything, and the prompt leads straight to the add form.
+    const prompt = page.getByRole("region", { name: "Habit counts weeks, not days" });
+    await expect(prompt).toBeVisible();
+    await expect(prompt.getByText(/A missed day is not a failure/i)).toBeVisible();
+    await prompt.getByRole("button", { name: "Add my first habit" }).click();
+
+    // The prompt dismisses itself — it is not a gate in front of the app.
+    await expect(prompt).toBeHidden();
+
     await addHabitViaUi(page, "Read 20 pages");
 
     await checkInTab(page).click();

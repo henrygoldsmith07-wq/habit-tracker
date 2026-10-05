@@ -40,8 +40,19 @@ export async function signIn(page: Page, email: string): Promise<void> {
 }
 
 export async function addHabitViaUi(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name: "Manage habits & settings" }).click();
-  await page.locator("#habit-name").fill(name);
+  const nameField = page.locator("#habit-name");
+  const manageLink = page.getByRole("button", { name: "Manage habits & settings" });
+
+  // Works from either tab: the first-run prompt dismisses straight to Manage,
+  // where the footer link is not rendered at all. Wait for one of the two to
+  // exist before deciding which state we are in, so this cannot race the
+  // initial load the way a bare isVisible() would.
+  await nameField.or(manageLink).first().waitFor();
+  if (!(await nameField.isVisible())) {
+    await manageLink.click();
+  }
+
+  await nameField.fill(name);
   // Scoped by id: "Habit" also labels the section wrapper.
   await page.getByLabel("Days per week").selectOption("3");
   await page.getByRole("button", { name: "Add habit" }).click();
