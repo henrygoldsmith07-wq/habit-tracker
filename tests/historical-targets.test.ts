@@ -18,11 +18,6 @@ function weekDays(weekStart: string, offsets: readonly number[]): string[] {
   return offsets.map((o) => addDays(weekStart, o));
 }
 
-/** A Sunday-start week label for the week N weeks before `anchorWeek`. */
-function week(anchorWeek: string, back: number): string {
-  return addDays(anchorWeek, -back * 7);
-}
-
 describe("target schedule", () => {
   it("returns the newest version in force on a given day", () => {
     const schedule = [

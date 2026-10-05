@@ -65,7 +65,15 @@ jobs:
       - run: npm ci
       # The app never issues DDL against a real DATABASE_URL — the schema is
       # applied here exactly as an operator would apply it in production.
-      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/0001_initial_schema.sql
+      # Every migration runs, in filename order, so a new one cannot be silently
+      # skipped: a missing table surfaces here as a 500 rather than only in prod.
+      - name: Apply migrations
+        run: |
+          for migration in $(ls supabase/migrations/*.sql | sort); do
+            echo "::group::$migration"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+            echo "::endgroup::"
+          done
       # Browser matrix: Chromium, Firefox and WebKit (mobile Safari runs on WebKit).
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e
