@@ -18,7 +18,7 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
   if (views.length === 0) {
     return (
       <p className="rounded-xl border border-line bg-surface p-6 text-ink2">
-        No habits yet. Add the first one under <strong>Manage habits &amp; settings</strong> below — start with
+        Nothing here yet. Add a habit under <strong>Manage habits &amp; settings</strong> — start with
         something small enough to do on a bad day.
       </p>
     );
