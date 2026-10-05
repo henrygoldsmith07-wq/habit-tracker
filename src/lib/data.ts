@@ -206,8 +206,13 @@ export function useHabitData() {
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
     },
     async insertHabit(p) {
-      const r = await api("/api/habits", { method: "POST", body: JSON.stringify(p) });
-      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+      // `temp_id` is replay bookkeeping, not habit data — the route ignores it.
+      const { temp_id: _placeholder, ...fields } = p as typeof p & { temp_id?: string };
+      void _placeholder;
+      const r = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(fields) });
+      // The server's id is the whole point: the queue rewrites this habit's
+      // later writes to it once the insert lands.
+      return r.ok ? { id: r.data.id } : { message: r.message };
     },
     async updateHabit(p) {
       const r = await api(`/api/habits/${p.id}`, {
@@ -235,6 +240,39 @@ export function useHabitData() {
     const run = await runSyncQueue(buildAdapter());
     if (run.dropped.length > 0) {
       setError(`${run.dropped.length} queued change${run.dropped.length === 1 ? "" : "s"} failed repeatedly and was discarded.`);
+    }
+    // Replace the optimistic `temp-` rows with the ids the server actually
+    // assigned, and re-key every structure keyed by habit id. Without this the
+    // UI keeps showing a habit that exists nowhere real, and the check-ins
+    // logged against it read as empty history.
+    const remapped = Object.keys(run.idMap);
+    if (remapped.length > 0) {
+      setHabits((current) => {
+        if (!current) return current;
+        return current.map((h) => {
+          const realId = run.idMap[h.id];
+          return realId ? { ...h, id: realId } : h;
+        });
+      });
+      setCheckinRows((current) =>
+        current.map((c) => {
+          const realId = run.idMap[c.habit_id];
+          return realId ? { ...c, habit_id: realId } : c;
+        }),
+      );
+      setCheckins((current) => {
+        const next = new Map<string, Set<string>>();
+        for (const [habitId, days] of current) {
+          const realId = run.idMap[habitId] ?? habitId;
+          const existing = next.get(realId);
+          if (existing) {
+            for (const day of days) existing.add(day);
+          } else {
+            next.set(realId, new Set(days));
+          }
+        }
+        return next;
+      });
     }
     // The queued situation has been resolved either way — its message must
     // not outlive it.
@@ -364,13 +402,18 @@ export function useHabitData() {
       }
       const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 };
       if (!isOnline()) {
-        enqueue({ kind: "insert_habit", payload });
+        // The placeholder id is minted first and recorded *inside* the queued
+        // insert. Replay needs it to rewrite the check-ins, renames and deletes
+        // the user makes against this habit while still offline, which would
+        // otherwise all refer to an id the server never assigned.
+        const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        enqueue({ kind: "insert_habit", payload: { ...payload, temp_id: tempId } });
         markChanged();
         setQueueSize(readQueue().length);
         setNotice("Offline — habit queued and will sync when reconnected.");
         // Optimistic placeholder
         const temp: DbHabit = {
-          id: `temp-${Date.now()}`,
+          id: tempId,
           user_id: "pending",
           name: trimmed,
           target_per_week: input.targetPerWeek,

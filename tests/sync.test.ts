@@ -29,7 +29,10 @@ function okAdapter(calls: string[] = []): SyncAdapter {
       calls.push(`delete:${p.habit_id}:${p.day}`);
       return Promise.resolve(null);
     },
-    insertHabit: record("insert"),
+    insertHabit: (p) => {
+      calls.push(`insert:${p.name}`);
+      return Promise.resolve({ id: `real-${calls.length}` });
+    },
     updateHabit: record("update"),
     archiveHabit: record("archive"),
     deleteHabit: record("deleteHabit"),
@@ -183,5 +186,167 @@ describe("conflict handling: newer direct writes supersede stale queued ones", (
     const left = readQueue(storage);
     expect(left).toHaveLength(1);
     expect(left[0].kind).toBe("update_habit");
+  });
+});
+
+/**
+ * A habit created offline is shown under a synthetic `temp-` id, but the server
+ * mints its own when the insert lands. Every later queued write for that habit
+ * therefore refers to an id the server has never heard of.
+ *
+ * Before remapping, all of these silently destroyed the user's own work: the
+ * check-in 404'd and was discarded as poison, the delete 404'd and the habit
+ * was resurrected, and the rename 404'd and was dropped.
+ */
+describe("offline-created habits: placeholder ids are remapped on replay", () => {
+  /** A server that mints ids, and 404s anything it never issued. */
+  function fakeServer() {
+    const habits = new Map<string, { name: string }>();
+    const checkins: string[] = [];
+    const adapter: SyncAdapter = {
+      insertHabit: async (p) => {
+        const id = `real-${habits.size + 1}`;
+        habits.set(id, { name: p.name });
+        return { id };
+      },
+      upsertCheckin: async (p) => {
+        if (!habits.has(p.habit_id)) return { message: "Habit not found" };
+        checkins.push(`${p.habit_id}:${p.day}`);
+        return null;
+      },
+      deleteCheckin: async (p) => {
+        if (!habits.has(p.habit_id)) return { message: "Habit not found" };
+        checkins.splice(checkins.indexOf(`${p.habit_id}:${p.day}`), 1);
+        return null;
+      },
+      updateHabit: async (p) => {
+        if (!habits.has(p.id)) return { message: "Habit not found" };
+        habits.set(p.id, { name: p.name });
+        return null;
+      },
+      archiveHabit: async (p) => (habits.has(p.id) ? null : { message: "Habit not found" }),
+      deleteHabit: async (p) => {
+        if (!habits.has(p.id)) return { message: "Habit not found" };
+        habits.delete(p.id);
+        return null;
+      },
+    };
+    return { habits, checkins, adapter };
+  }
+
+  const insertFor = (tempId: string) =>
+    ({
+      kind: "insert_habit",
+      payload: { name: "Meditate", target_per_week: 3, colour: "#6366f1", sort_order: 0, temp_id: tempId },
+    }) as const;
+
+  async function drain(adapter: SyncAdapter, storage: Storage) {
+    for (let i = 0; i < MAX_WRITE_ATTEMPTS + 2; i += 1) {
+      if (readQueue(storage).length === 0) break;
+      await runSyncQueue(adapter, storage);
+    }
+  }
+
+  it("keeps a check-in made offline against an offline-created habit", async () => {
+    const storage = fakeStorage();
+    const { checkins, adapter } = fakeServer();
+    enqueue(insertFor("temp-a"), storage);
+    enqueue({ kind: "upsert_checkin", payload: { habit_id: "temp-a", day: "2025-07-01", completed: true } }, storage);
+
+    await drain(adapter, storage);
+
+    // Pre-fix this was an empty array: the check-in addressed a placeholder id,
+    // the insert succeeded, and the 404'd check-in was dropped as poison.
+    expect(checkins).toEqual(["real-1:2025-07-01"]);
+    expect(readQueue(storage)).toEqual([]);
+  });
+
+  it("does not resurrect a habit the user deleted while offline", async () => {
+    const storage = fakeStorage();
+    const { habits, adapter } = fakeServer();
+    enqueue(insertFor("temp-b"), storage);
+    enqueue({ kind: "delete_habit", payload: { id: "temp-b" } }, storage);
+
+    await drain(adapter, storage);
+
+    expect(habits.size).toBe(0);
+    expect(readQueue(storage)).toEqual([]);
+  });
+
+  it("applies a rename made offline against an offline-created habit", async () => {
+    const storage = fakeStorage();
+    const { habits, adapter } = fakeServer();
+    enqueue(insertFor("temp-c"), storage);
+    enqueue({ kind: "update_habit", payload: { id: "temp-c", name: "Meditate 10 min", target_per_week: 5, colour: "#6366f1" } }, storage);
+
+    await drain(adapter, storage);
+
+    expect(habits.get("real-1")?.name).toBe("Meditate 10 min");
+  });
+
+  it("reports the mapping so the UI can reconcile its optimistic rows", async () => {
+    const storage = fakeStorage();
+    const { adapter } = fakeServer();
+    enqueue(insertFor("temp-d"), storage);
+
+    const run = await runSyncQueue(adapter, storage);
+
+    expect(run.idMap).toEqual({ "temp-d": "real-1" });
+  });
+
+  it("persists the mapping, so a run that stops early still remaps on the next one", async () => {
+    const storage = fakeStorage();
+    const { habits, adapter } = fakeServer();
+    enqueue(insertFor("temp-e"), storage);
+    enqueue({ kind: "update_habit", payload: { id: "temp-e", name: "Meditate 10 min", target_per_week: 5, colour: "#6366f1" } }, storage);
+
+    let failOnce = true;
+    const flaky: SyncAdapter = {
+      ...adapter,
+      updateHabit: async (p) => {
+        if (failOnce) {
+          failOnce = false;
+          return { message: "temporary" };
+        }
+        return adapter.updateHabit(p);
+      },
+    };
+
+    // The insert lands; the rename fails and stops the run before the mapping
+    // would otherwise survive in memory.
+    await runSyncQueue(flaky, storage);
+    expect(readQueue(storage)).toHaveLength(1);
+    // The rewrite is in storage, not just in the finished run's return value.
+    expect((readQueue(storage)[0].payload as { id: string }).id).toBe("real-1");
+
+    await drain(flaky, storage);
+    expect(habits.get("real-1")?.name).toBe("Meditate 10 min");
+  });
+
+  it("leaves queued writes alone when the insert failed, so nothing targets a phantom", async () => {
+    const storage = fakeStorage();
+    const { habits, adapter } = fakeServer();
+    enqueue(insertFor("temp-f"), storage);
+    enqueue({ kind: "upsert_checkin", payload: { habit_id: "temp-f", day: "2025-07-01", completed: true } }, storage);
+
+    const failing: SyncAdapter = { ...adapter, insertHabit: async () => ({ message: "nope" }) };
+    await drain(failing, storage);
+
+    expect(habits.size).toBe(0);
+    // Both writes are discarded together — the check-in can never be applied
+    // to a habit that was never created.
+    expect(readQueue(storage)).toEqual([]);
+  });
+
+  it("tolerates inserts queued before remapping existed (no temp_id)", async () => {
+    const storage = fakeStorage();
+    const { adapter } = fakeServer();
+    // Written by an older build: no temp_id, so it cannot be remapped.
+    enqueue({ kind: "insert_habit", payload: { name: "Legacy", target_per_week: 3, colour: "#6366f1", sort_order: 0 } }, storage);
+
+    const run = await runSyncQueue(adapter, storage);
+
+    expect(run.applied).toHaveLength(1);
+    expect(run.idMap).toEqual({});
   });
 });
