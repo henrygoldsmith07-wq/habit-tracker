@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
+import { sessionAlive } from "./auth";
 import { DEFAULT_WEEK_START, localDayOf, msUntilNextLocalMidnight, todayISO, toWeekStart, type WeekStart } from "./date";
 import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
@@ -290,8 +291,9 @@ export function useHabitData() {
     if (!isOnline()) return;
     // Never replay without a live session: every write would fail with 401,
     // burning retries until the poison cap discards the user's queued edits.
-    const me = await api<{ user: unknown }>("/api/me");
-    if (!me.ok) return;
+    // sessionAlive() shares the request the auth hook already made, so a
+    // reconnect does not cost a second round-trip for the same fact.
+    if (!(await sessionAlive())) return;
     const run = await runSyncQueue(buildAdapter());
     if (run.dropped.length > 0) {
       setError(`${run.dropped.length} queued change${run.dropped.length === 1 ? "" : "s"} failed repeatedly and was discarded.`);
