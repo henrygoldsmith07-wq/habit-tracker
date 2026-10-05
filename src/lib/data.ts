@@ -16,6 +16,7 @@ import { DEFAULT_WEEK_START, localDayOf, msUntilNextLocalMidnight, todayISO, toW
 import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
+import { habitInsights, readHabit, type HabitReading, type Insight } from "./insights";
 import { weekCounts, weeklyStreak } from "./streaks";
 import { scheduleOf, targetForWeek, targetOn, type TargetSchedule, type TargetVersion } from "./targets";
 import {
@@ -65,6 +66,10 @@ export interface HabitView {
   adaptive: AdaptivePlan;
   /** Derived continuity record; never changes the long-term target. */
   resilience: ResilienceProfile;
+  /** Evidence-backed observations, each carrying the numbers behind it. */
+  insights: Insight[];
+  /** The three-tier plain-English reading of this habit. */
+  reading: HabitReading;
 }
 
 /** What `/api/data` returns in one roundtrip. */
@@ -683,6 +688,14 @@ export function useHabitData() {
         weekTargets: weeks.map((week) => targetForWeek(schedule, week.weekStart)),
         adaptive: adaptivePlan(schedule, done, today, habit.created_at, { pauses, weekStart }),
         resilience: resilienceProfile(schedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
+        // Deterministic, evidence-backed observations. No AI, no inference of
+        // why — only what the stored check-ins actually show.
+        insights: habitInsights({ completedDays: done, todayISO: today, schedule, pauses, weekStart }),
+        reading: readHabit(
+          { completedDays: done, todayISO: today, schedule, pauses, weekStart },
+          weekCount,
+          targetOn(schedule, today),
+        ),
       };
     });
   }, [habits, checkins, targetRows, pauseRows, today, weekStart]);
