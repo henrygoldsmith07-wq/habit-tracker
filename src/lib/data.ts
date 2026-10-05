@@ -11,15 +11,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { sessionAlive } from "./auth";
-import { DEFAULT_WEEK_START, localDayOf, msUntilNextLocalMidnight, todayISO, toWeekStart, type WeekStart } from "./date";
+import { DEFAULT_WEEK_START, msUntilNextLocalMidnight, todayISO, toWeekStart, type WeekStart } from "./date";
 import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
-import { resilienceProfile, type ResilienceProfile } from "./resilience";
-import { habitInsights, readHabit, type HabitReading, type Insight } from "./insights";
-import { weekCounts, weeklyStreak } from "./streaks";
-import { scheduleOf, targetForWeek, targetOn, type TargetSchedule, type TargetVersion } from "./targets";
+import type { TargetVersion } from "./targets";
 import {
   buildLocalMirror,
   clearLocalMirror,
@@ -38,40 +34,13 @@ import {
 import { runSyncQueue, type SyncAdapter, type SyncError } from "./sync";
 import { buildExport, exportableRows, parseImportJSON } from "./exportImport";
 import type { DbCheckin, DbHabit, DbHabitExport } from "./types";
+import { api, isOnline, isPermanentHttpError } from "./apiClient";
+import { deriveViews, type HabitView } from "./derive";
 
-export const HISTORY_WEEKS = 8;
-
-export interface HabitView {
-  id: string;
-  name: string;
-  colour: string;
-  /** The target in force today. The goal, and never silently lowered. */
-  targetPerWeek: number;
-  /** The habit's full target schedule, so past weeks keep their own bar. */
-  schedule: TargetSchedule;
-  /** Intentional inactivity: weeks here are excluded, not counted as zeros. */
-  pauses: PauseInterval[];
-  sortOrder: number;
-  archived: boolean;
-  createdAt: string;
-  completedDays: Set<string>;
-  doneToday: boolean;
-  /** Consecutive weeks that reached the target. The headline metric. */
-  weekStreak: number;
-  bestWeekStreak: number;
-  weekCount: number;
-  weeks: { weekStart: string; count: number }[];
-  /** The bar each of those weeks was measured against, parallel to `weeks`. */
-  weekTargets: number[];
-  /** Derived temporary minimum; targetPerWeek remains the long-term target. */
-  adaptive: AdaptivePlan;
-  /** Derived continuity record; never changes the long-term target. */
-  resilience: ResilienceProfile;
-  /** Evidence-backed observations, each carrying the numbers behind it. */
-  insights: Insight[];
-  /** The three-tier plain-English reading of this habit. */
-  reading: HabitReading;
-}
+// The derivation itself, and the shape it produces, live in ./derive so the
+// rules that decide what a week means are testable without React. Re-exported
+// here because every component already imports them from this module.
+export { HISTORY_WEEKS, type HabitView } from "./derive";
 
 /** What `/api/data` returns in one roundtrip. */
 interface HabitDataPayload {
@@ -88,49 +57,9 @@ export interface HabitInput {
   colour: string;
 }
 
-function isOnline(): boolean {
-  try {
-    // Node 21+ exposes a global navigator without .onLine; treat unknown as online.
-    return typeof navigator !== "undefined" && typeof navigator.onLine === "boolean"
-      ? navigator.onLine
-      : true;
-  } catch {
-    return true;
-  }
-}
-
 /** Persisted data changed on this tab: bump the heartbeat other tabs listen for. */
 function markChanged(): void {
   notifyDataChanged();
-}
-
-/**
- * HTTP statuses that will fail identically on every retry — validation,
- * permission, not-found. Anything else (network, timeouts, 5xx) is worth
- * queueing. 401 is included on purpose: replaying while signed out would
- * burn retries for nothing.
- */
-function isPermanentHttpError(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 408 && status !== 429;
-}
-
-type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
-
-async function api<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
-  try {
-    const res = await fetch(path, {
-      headers: { "content-type": "application/json" },
-      ...init,
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, status: res.status, message: body.error ?? `Request failed (${res.status})` };
-    }
-    return { ok: true, data: body as T };
-  } catch (e) {
-    // Network failure — always treated as transient by callers.
-    return { ok: false, status: 0, message: e instanceof Error ? e.message : "Network error" };
-  }
 }
 
 // Monotonic sequence so a slow earlier fetch can never overwrite the results
@@ -654,53 +583,11 @@ export function useHabitData() {
     [refresh],
   );
 
-  const views: HabitView[] = useMemo(() => {
-    return (habits ?? []).map((habit) => {
-      const completedDays = checkins.get(habit.id) ?? new Set<string>();
-      const done = [...completedDays];
-      const createdDay = localDayOf(habit.created_at);
-      // The habit's real target schedule. A habit with no stored history (or a
-      // placeholder that has not synced yet) falls back to its current column
-      // value, which is what the person last chose.
-      const schedule = scheduleOf(targetRows[habit.id] ?? habit.target_per_week, createdDay);
-      const pauses = pauseRows[habit.id] ?? [];
-      const weekCount = weekCounts(done, today, 1, weekStart)[0]?.count ?? 0;
-      const wk = weeklyStreak(done, schedule, today, createdDay, weekStart);
-      const weeks = weekCounts(done, today, HISTORY_WEEKS, weekStart);
-      const resilienceWeeks = weekCounts(done, today, HISTORY_WEEKS + 1, weekStart);
-      return {
-        id: habit.id,
-        name: habit.name,
-        colour: habit.colour,
-        // The target in force today — the goal, never silently lowered.
-        targetPerWeek: targetOn(schedule, today),
-        schedule,
-        pauses,
-        sortOrder: habit.sort_order,
-        archived: Boolean(habit.archived),
-        createdAt: habit.created_at,
-        completedDays,
-        doneToday: completedDays.has(today),
-        weekStreak: wk.current,
-        bestWeekStreak: wk.best,
-        weekCount,
-        weeks,
-        // Per-week bars, so history reads each week against the goal that
-        // actually applied then.
-        weekTargets: weeks.map((week) => targetForWeek(schedule, week.weekStart)),
-        adaptive: adaptivePlan(schedule, done, today, habit.created_at, { pauses, weekStart }),
-        resilience: resilienceProfile(schedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
-        // Deterministic, evidence-backed observations. No AI, no inference of
-        // why — only what the stored check-ins actually show.
-        insights: habitInsights({ completedDays: done, todayISO: today, schedule, pauses, weekStart }),
-        reading: readHabit(
-          { completedDays: done, todayISO: today, schedule, pauses, weekStart },
-          weekCount,
-          targetOn(schedule, today),
-        ),
-      };
-    });
-  }, [habits, checkins, targetRows, pauseRows, today, weekStart]);
+  const views: HabitView[] = useMemo(
+    () =>
+      deriveViews({ habits: habits ?? [], checkins, targetRows, pauseRows, today, weekStart }),
+    [habits, checkins, targetRows, pauseRows, today, weekStart],
+  );
 
   const changeWeekStart = useCallback(async (next: WeekStart) => {
     const previous = weekStart;

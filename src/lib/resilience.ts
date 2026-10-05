@@ -62,10 +62,17 @@ export function resilienceProfile(
   const createdWeekStart = createdAt ? startOfWeek(localDayOf(createdAt), weekStartDay) : null;
   const pauseList = normalisePauses(pauses);
 
-  const inLedger = weeks
+  // Weeks this habit existed for, before its own timeline was cut. Paused
+  // weeks are removed from `inLedger` but counted here first — comparing a
+  // filtered array against its own slice would report how much the window
+  // truncated, not how much was paused.
+  const withinTimeline = weeks
     .filter((week) => week.weekStart < currentWeekStart)
-    .filter((week) => !createdWeekStart || week.weekStart >= createdWeekStart)
-    .filter((week) => !isPausedWeek(pauseList, week.weekStart, addDays(week.weekStart, 6)));
+    .filter((week) => !createdWeekStart || week.weekStart >= createdWeekStart);
+  const inLedger = withinTimeline.filter(
+    (week) => !isPausedWeek(pauseList, week.weekStart, addDays(week.weekStart, 6)),
+  );
+  const pausedWeeks = withinTimeline.length - inLedger.length;
   const observed = inLedger.slice(-8);
 
   const barFor = (weekStart: string): number => targetForWeek(schedule, weekStart);
@@ -94,7 +101,7 @@ export function resilienceProfile(
     survivalRate: observed.length === 0 ? 0 : survivedWeeks / observed.length,
     longestAliveRun,
     longestGap,
-    pausedWeeks: inLedger.length - observed.length,
+    pausedWeeks,
     returnedAfterMissWeeks,
     returnableMissWeeks,
   };

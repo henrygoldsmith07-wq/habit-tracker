@@ -148,4 +148,31 @@ describe("an intentional break is not a failure", () => {
     expect(profile.longestAliveRun).toBe(2);
     expect(profile.longestGap).toBe(0);
   });
+
+  it("reports how many weeks were left out, so the UI can say so out loud", () => {
+    // The detail view states "N paused weeks left out of these numbers". If
+    // that number is wrong the app quietly misreports its own arithmetic.
+    const profile = resilienceProfile(
+      3,
+      [
+        week("2025-07-06", 3),
+        week("2025-07-13", 3),
+        week("2025-07-20", 3),
+        // The three weeks the pause covers, empty as the week ledger reports them.
+        week("2025-07-27", 0),
+        week("2025-08-03", 0),
+        week("2025-08-10", 0),
+      ],
+      today,
+      created,
+      [{ startDay: "2025-07-27", endDay: "2025-08-17" }],
+    );
+    expect(profile.pausedWeeks).toBe(3);
+    expect(profile.observedWeeks).toBe(3);
+  });
+
+  it("counts no paused weeks when there are none", () => {
+    const profile = resilienceProfile(3, [week("2025-07-06", 3), week("2025-07-13", 3)], today, created);
+    expect(profile.pausedWeeks).toBe(0);
+  });
 });
