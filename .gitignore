@@ -18,6 +18,8 @@ Thumbs.db
 # Playwright
 test-results/
 playwright-report/
+# The throwaway PGlite directory the e2e web server writes to.
+.next-e2e/
 
 # Local tooling output
 *.log

@@ -6,6 +6,7 @@ import { AccountBar } from "@/components/AccountBar";
 import { AuthForm } from "@/components/AuthForm";
 import { CategorySettings } from "@/components/CategorySettings";
 import { WeekStartSettings } from "@/components/WeekStartSettings";
+import { Onboarding } from "@/components/Onboarding";
 import { EveningNudgeSettings } from "@/components/EveningNudgeSettings";
 import { ExportImport } from "@/components/ExportImport";
 import { HistoryTable } from "@/components/HistoryTable";
@@ -111,6 +112,10 @@ export default function Home() {
         {data.loading ? <p className="text-ink3">Loading your habits…</p> : null}
         {data.error ? <p role="alert" className="rounded-lg border border-line bg-dangersoft p-3 text-sm text-danger">{data.error}</p> : null}
         {data.notice ? <p role="status" className="rounded-lg border border-line bg-surface p-3 text-sm text-ink2">{data.notice}</p> : null}
+        {/* First run only, and only once there is data to explain. */}
+        {!data.loading && data.habits.length === 0 ? (
+          <Onboarding onDismiss={() => setTab("manage")} />
+        ) : null}
         {!data.loading ? (
           <>
             {tab === "today" ? <TodayList views={active} today={data.today} toggle={data.toggle} /> : null}
