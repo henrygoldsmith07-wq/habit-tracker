@@ -700,6 +700,21 @@ export function useHabitData() {
     });
   }, [habits, checkins, targetRows, pauseRows, today, weekStart]);
 
+  const changeWeekStart = useCallback(async (next: WeekStart) => {
+    const previous = weekStart;
+    // Optimistic: every derived number re-buckets immediately, which is the
+    // point of the setting. Reverted if the server refuses.
+    setWeekStart(next);
+    setError(null);
+    const res = await api("/api/account", { method: "PATCH", body: JSON.stringify({ weekStartDay: next }) });
+    if (!res.ok) {
+      setWeekStart(previous);
+      setError(res.message);
+      return false;
+    }
+    return true;
+  }, [weekStart]);
+
   return {
     views,
     habits: habits ?? [],
@@ -712,6 +727,8 @@ export function useHabitData() {
     queueSize,
     flushQueue,
     refresh,
+    weekStart,
+    changeWeekStart,
     pulseOptIn,
     setPulseOptIn,
     toggle,

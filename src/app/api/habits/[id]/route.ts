@@ -1,9 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  beginPause,
   countActiveHabits,
   deleteHabit,
-  endPause,
   getHabit,
   toClient,
   updateHabit,
@@ -85,14 +83,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 
   // The habit row and its interval records move together: a habit can never be
-  // archived without a pause, or paused without being archived.
-  const updated = await withTransaction(async (tx) => {
-    const row = await updateHabit(user.id, id, fields, { effectiveDay, client: tx });
-    if (!row) return undefined;
-    if (fields.archived === true) await beginPause(user.id, id, effectiveDay, tx);
-    if (fields.archived === false) await endPause(user.id, id, effectiveDay, tx);
-    return row;
-  });
+  // archived without a pause, or paused without being archived. updateHabit
+  // owns the pause rule so it holds for every caller, not just this route.
+  const updated = await withTransaction(async (tx) =>
+    updateHabit(user.id, id, fields, { effectiveDay, client: tx }),
+  );
   if (!updated) return json({ error: "Habit not found" }, 404);
   return NextResponse.json(toClient(updated));
 }
