@@ -32,6 +32,8 @@ export async function POST(req: NextRequest) {
     sort_order: number;
     archived: boolean;
     created_at: string;
+    targets: Array<{ effectiveFrom: string; targetPerWeek: number }>;
+    pauses: Array<{ startDay: string; endDay: string | null }>;
   }> = [];
   for (const raw of body.habits) {
     const h = raw as Record<string, unknown>;
@@ -50,6 +52,41 @@ export async function POST(req: NextRequest) {
     if (typeof h.created_at !== "string" || Number.isNaN(Date.parse(h.created_at))) {
       return json({ error: "created_at ISO" }, 400);
     }
+    // Target history and pause intervals are optional (v1 bundles predate
+    // them) but validated strictly when present: a malformed version would
+    // silently change the meaning of weeks the person already lived through.
+    const targets: Array<{ effectiveFrom: string; targetPerWeek: number }> = [];
+    if (h.targets !== undefined) {
+      if (!Array.isArray(h.targets)) return json({ error: "targets must be an array" }, 400);
+      for (const t of h.targets as unknown[]) {
+        const v = t as Record<string, unknown>;
+        if (typeof v?.effectiveFrom !== "string" || !DAY.test(v.effectiveFrom)) {
+          return json({ error: "target effectiveFrom must be YYYY-MM-DD" }, 400);
+        }
+        if (!Number.isInteger(v.targetPerWeek) || (v.targetPerWeek as number) < 1 || (v.targetPerWeek as number) > 7) {
+          return json({ error: "target targetPerWeek must be 1-7" }, 400);
+        }
+        targets.push({ effectiveFrom: v.effectiveFrom, targetPerWeek: v.targetPerWeek as number });
+      }
+    }
+    const pauses: Array<{ startDay: string; endDay: string | null }> = [];
+    if (h.pauses !== undefined) {
+      if (!Array.isArray(h.pauses)) return json({ error: "pauses must be an array" }, 400);
+      for (const p of h.pauses as unknown[]) {
+        const v = p as Record<string, unknown>;
+        if (typeof v?.startDay !== "string" || !DAY.test(v.startDay)) {
+          return json({ error: "pause startDay must be YYYY-MM-DD" }, 400);
+        }
+        const endDay = v.endDay === null || v.endDay === undefined ? null : v.endDay;
+        if (endDay !== null && (typeof endDay !== "string" || !DAY.test(endDay))) {
+          return json({ error: "pause endDay must be YYYY-MM-DD" }, 400);
+        }
+        if (typeof endDay === "string" && endDay < v.startDay) {
+          return json({ error: "pause endDay must not precede startDay" }, 400);
+        }
+        pauses.push({ startDay: v.startDay, endDay });
+      }
+    }
     habits.push({
       id: h.id,
       name: (h.name as string).trim(),
@@ -58,6 +95,8 @@ export async function POST(req: NextRequest) {
       sort_order: h.sort_order as number,
       archived: h.archived as boolean,
       created_at: h.created_at as string,
+      targets,
+      pauses,
     });
   }
 

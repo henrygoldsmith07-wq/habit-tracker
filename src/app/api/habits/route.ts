@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { countActiveHabits, insertHabit, toClient } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
+import { isValidISODate, localDayOf } from "@/lib/date";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
@@ -17,6 +18,16 @@ export async function POST(req: NextRequest) {
     return json({ error: "target_per_week must be 1-7" }, 400);
   }
   const colour = typeof body.colour === "string" && HEX.test(body.colour) ? body.colour : "#6366f1";
+  // The client's calendar day, when it sends a well-formed one: the habit's
+  // first target version is anchored to the day the person created it, in the
+  // calendar they actually live in.
+  let createdDay = localDayOf(new Date().toISOString());
+  if (body.created_day !== undefined) {
+    if (typeof body.created_day !== "string" || !isValidISODate(body.created_day)) {
+      return json({ error: "created_day must be YYYY-MM-DD" }, 400);
+    }
+    createdDay = body.created_day;
+  }
 
   // The cap is on *active* habits — archiving frees a slot, deleting is not required.
   if ((await countActiveHabits(user.id)) >= MAX_ACTIVE_HABITS) {
@@ -31,6 +42,7 @@ export async function POST(req: NextRequest) {
     target_per_week: target as number,
     colour,
     sort_order: typeof body.sort_order === "number" && Number.isFinite(body.sort_order) ? (body.sort_order as number) : undefined,
+    createdDay,
   });
   return NextResponse.json(toClient(habit), { status: 201 });
 }
