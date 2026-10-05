@@ -14,9 +14,13 @@ const {
   deleteUserCascade,
   findUserById,
   getHabit,
+  getWeekStart,
   insertHabit,
   listCheckins,
+  listHabitPauses,
+  listHabitTargets,
   listHabits,
+  setWeekStart,
   upsertCheckin,
   upsertImportedHabit,
   updateHabit,
@@ -132,6 +136,89 @@ describe("backend data layer — import preserves ids without hijacking", () => 
   });
 });
 
+describe("backend data layer — the target history a habit keeps", () => {
+  it("seeds one version at creation and appends a change without rewriting it", async () => {
+    const user = await seedUser("hana@example.com");
+    const created = await insertHabit(user.id, {
+      name: "Read",
+      target_per_week: 3,
+      colour: "#6366f1",
+      createdDay: "2025-06-01",
+    });
+
+    expect(await listHabitTargets(user.id, created.id)).toMatchObject([
+      { effective_from: "2025-06-01", target_per_week: 3 },
+    ]);
+
+    // Raising the goal records a new version; the original week keeps its own bar.
+    await updateHabit(user.id, created.id, { target_per_week: 5 }, { effectiveDay: "2025-09-01" });
+    expect(await listHabitTargets(user.id, created.id)).toMatchObject([
+      { effective_from: "2025-06-01", target_per_week: 3 },
+      { effective_from: "2025-09-01", target_per_week: 5 },
+    ]);
+
+    // Correcting the same day replaces that day rather than stacking a duplicate.
+    await updateHabit(user.id, created.id, { target_per_week: 4 }, { effectiveDay: "2025-09-01" });
+    expect(await listHabitTargets(user.id, created.id)).toMatchObject([
+      { effective_from: "2025-06-01", target_per_week: 3 },
+      { effective_from: "2025-09-01", target_per_week: 4 },
+    ]);
+  });
+
+  it("records no new version when only the name or colour changed", async () => {
+    const user = await seedUser("iris@example.com");
+    const habit = await insertHabit(user.id, { name: "Gym", target_per_week: 3, colour: "#6366f1" });
+    await updateHabit(user.id, habit.id, { name: "Strength work" });
+    expect(await listHabitTargets(user.id, habit.id)).toHaveLength(1);
+  });
+
+  it("keeps one user's habit invisible to another", async () => {
+    const owner = await seedUser("jane@example.com");
+    const stranger = await seedUser("kyle@example.com");
+    const habit = await insertHabit(owner.id, { name: "Read", target_per_week: 3, colour: "#6366f1" });
+    expect(await listHabitTargets(stranger.id, habit.id)).toEqual([]);
+  });
+});
+
+describe("backend data layer — week start preference", () => {
+  it("defaults to Sunday and persists a change per user", async () => {
+    const user = await seedUser("liam@example.com");
+    const other = await seedUser("mia@example.com");
+    expect(await getWeekStart(user.id)).toBe(0);
+    await setWeekStart(user.id, 1);
+    expect(await getWeekStart(user.id)).toBe(1);
+    // One account's preference is not another's.
+    expect(await getWeekStart(other.id)).toBe(0);
+  });
+});
+
+describe("backend data layer — pause intervals", () => {
+  it("are recorded per habit and belong to one owner only", async () => {
+    const owner = await seedUser("noah@example.com");
+    const stranger = await seedUser("olivia@example.com");
+    const habit = await insertHabit(owner.id, { name: "Read", target_per_week: 3, colour: "#6366f1" });
+    await updateHabit(owner.id, habit.id, { archived: true }, { effectiveDay: "2025-07-01" });
+    expect(await listHabitPauses(owner.id, habit.id)).toMatchObject([{ start_day: "2025-07-01", end_day: null }]);
+    expect(await listHabitPauses(stranger.id, habit.id)).toEqual([]);
+  });
+
+  it("closing a pause updates the interval rather than adding a second row", async () => {
+    const owner = await seedUser("peggy@example.com");
+    const habit = await insertHabit(owner.id, { name: "Run", target_per_week: 2, colour: "#6366f1" });
+    await updateHabit(owner.id, habit.id, { archived: true }, { effectiveDay: "2025-07-01" });
+    await updateHabit(owner.id, habit.id, { archived: false }, { effectiveDay: "2025-08-01" });
+    expect(await listHabitPauses(owner.id, habit.id)).toMatchObject([{ start_day: "2025-07-01", end_day: "2025-08-01" }]);
+  });
+
+  it("re-archiving does not open a second interval", async () => {
+    const owner = await seedUser("quinn@example.com");
+    const habit = await insertHabit(owner.id, { name: "Swim", target_per_week: 2, colour: "#6366f1" });
+    await updateHabit(owner.id, habit.id, { archived: true }, { effectiveDay: "2025-07-01" });
+    await updateHabit(owner.id, habit.id, { archived: true }, { effectiveDay: "2025-07-15" });
+    expect(await listHabitPauses(owner.id, habit.id)).toHaveLength(1);
+  });
+});
+
 describe("backend data layer — account deletion verification", () => {
   it("deleteUserCascade removes habits and reports how many went", async () => {
     const gina = await seedUser("gina@example.com");
@@ -142,3 +229,4 @@ describe("backend data layer — account deletion verification", () => {
     expect(await findUserById(gina.id)).toBeUndefined();
   });
 });
+

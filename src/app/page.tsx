@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { AuthForm } from "@/components/AuthForm";
 import { CategorySettings } from "@/components/CategorySettings";
+import { WeekStartSettings } from "@/components/WeekStartSettings";
 import { EveningNudgeSettings } from "@/components/EveningNudgeSettings";
 import { ExportImport } from "@/components/ExportImport";
 import { HistoryTable } from "@/components/HistoryTable";
@@ -128,6 +129,7 @@ export default function Home() {
                 <EveningNudgeSettings />
                 <PulseSettings enabled={data.pulseOptIn} onChange={data.setPulseOptIn} />
                 <CategorySettings />
+                <WeekStartSettings value={data.weekStart} onChange={(next) => void data.changeWeekStart(next)} />
               </div>
             ) : null}
             {tab !== "manage" ? (

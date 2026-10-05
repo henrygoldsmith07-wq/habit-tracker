@@ -12,10 +12,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
+import { sessionAlive } from "./auth";
 import { DEFAULT_WEEK_START, localDayOf, msUntilNextLocalMidnight, todayISO, toWeekStart, type WeekStart } from "./date";
 import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
+import { habitInsights, readHabit, type HabitReading, type Insight } from "./insights";
 import { weekCounts, weeklyStreak } from "./streaks";
 import { scheduleOf, targetForWeek, targetOn, type TargetSchedule, type TargetVersion } from "./targets";
 import {
@@ -65,6 +67,10 @@ export interface HabitView {
   adaptive: AdaptivePlan;
   /** Derived continuity record; never changes the long-term target. */
   resilience: ResilienceProfile;
+  /** Evidence-backed observations, each carrying the numbers behind it. */
+  insights: Insight[];
+  /** The three-tier plain-English reading of this habit. */
+  reading: HabitReading;
 }
 
 /** What `/api/data` returns in one roundtrip. */
@@ -285,8 +291,9 @@ export function useHabitData() {
     if (!isOnline()) return;
     // Never replay without a live session: every write would fail with 401,
     // burning retries until the poison cap discards the user's queued edits.
-    const me = await api<{ user: unknown }>("/api/me");
-    if (!me.ok) return;
+    // sessionAlive() shares the request the auth hook already made, so a
+    // reconnect does not cost a second round-trip for the same fact.
+    if (!(await sessionAlive())) return;
     const run = await runSyncQueue(buildAdapter());
     if (run.dropped.length > 0) {
       setError(`${run.dropped.length} queued change${run.dropped.length === 1 ? "" : "s"} failed repeatedly and was discarded.`);
@@ -683,9 +690,32 @@ export function useHabitData() {
         weekTargets: weeks.map((week) => targetForWeek(schedule, week.weekStart)),
         adaptive: adaptivePlan(schedule, done, today, habit.created_at, { pauses, weekStart }),
         resilience: resilienceProfile(schedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
+        // Deterministic, evidence-backed observations. No AI, no inference of
+        // why — only what the stored check-ins actually show.
+        insights: habitInsights({ completedDays: done, todayISO: today, schedule, pauses, weekStart }),
+        reading: readHabit(
+          { completedDays: done, todayISO: today, schedule, pauses, weekStart },
+          weekCount,
+          targetOn(schedule, today),
+        ),
       };
     });
   }, [habits, checkins, targetRows, pauseRows, today, weekStart]);
+
+  const changeWeekStart = useCallback(async (next: WeekStart) => {
+    const previous = weekStart;
+    // Optimistic: every derived number re-buckets immediately, which is the
+    // point of the setting. Reverted if the server refuses.
+    setWeekStart(next);
+    setError(null);
+    const res = await api("/api/account", { method: "PATCH", body: JSON.stringify({ weekStartDay: next }) });
+    if (!res.ok) {
+      setWeekStart(previous);
+      setError(res.message);
+      return false;
+    }
+    return true;
+  }, [weekStart]);
 
   return {
     views,
@@ -699,6 +729,8 @@ export function useHabitData() {
     queueSize,
     flushQueue,
     refresh,
+    weekStart,
+    changeWeekStart,
     pulseOptIn,
     setPulseOptIn,
     toggle,

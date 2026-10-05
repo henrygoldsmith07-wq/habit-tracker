@@ -434,6 +434,16 @@ export async function updateHabit(
     const effectiveDay = options.effectiveDay ?? localDayOf(new Date().toISOString());
     await upsertHabitTarget(userId, habitId, effectiveDay, fields.target_per_week, client);
   }
+
+  // Archiving is a pause, and restoring closes it. This lives here rather than
+  // in the route so the invariant holds for every caller: there is no code path
+  // that can archive a habit without the paused weeks being recorded as
+  // intentional rather than left to read as failures.
+  if (fields.archived === true) {
+    await beginPause(userId, habitId, options.effectiveDay ?? localDayOf(new Date().toISOString()), client);
+  } else if (fields.archived === false) {
+    await endPause(userId, habitId, options.effectiveDay ?? localDayOf(new Date().toISOString()), client);
+  }
   return updated;
 }
 
@@ -727,7 +737,15 @@ export async function listPausesForUser(userId: string): Promise<Record<string, 
   return out;
 }
 
-/** Opens a pause interval starting `startDay`. Idempotent for the same start. */
+/**
+ * Opens a pause interval starting `startDay`.
+ *
+ * Idempotent in two senses: re-sending the same start day refreshes it rather
+ * than duplicating, and archiving a habit that is already paused adds nothing.
+ * The second guard matters because a queued offline replay can deliver the same
+ * archive twice, and a habit with two open pauses would leave a spurious gap
+ * between them once the first is closed.
+ */
 export async function beginPause(
   userId: string,
   habitId: string,
@@ -736,9 +754,13 @@ export async function beginPause(
 ): Promise<void> {
   await query(
     `insert into habit_pauses (habit_id, start_day, end_day, created_at)
-     select h.id, $3, null, $4 from habits h where h.id = $2 and h.user_id = $5
+     select h.id, $2, null, $3 from habits h
+      where h.id = $1 and h.user_id = $4
+        and not exists (
+          select 1 from habit_pauses p where p.habit_id = h.id and p.end_day is null
+        )
      on conflict (habit_id, start_day) do update set end_day = null`,
-    [habitId, habitId, startDay, new Date().toISOString(), userId],
+    [habitId, startDay, new Date().toISOString(), userId],
     client,
   );
 }

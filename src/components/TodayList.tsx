@@ -3,6 +3,7 @@
 import type { HabitView } from "@/lib/data";
 import { AdaptiveSummary } from "./AdaptiveSummary";
 import { EveningNudgeLine } from "./EveningNudge";
+import { HabitDetail } from "./HabitDetail";
 import { nextStep } from "@/lib/nextstep";
 import { ResilienceSummary } from "./ResilienceSummary";
 
@@ -79,6 +80,7 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
                 >
                   <div className="h-full rounded-full bg-success transition-all" style={{ width: `${pct}%` }} />
                 </div>
+                <HabitDetail view={view} />
               </div>
             </li>
           );

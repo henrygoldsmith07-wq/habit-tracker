@@ -105,13 +105,56 @@ filesystem the platform discards.
 
 ## Scheduling semantics
 
-The unit of record is your **local calendar day** (DST-immune arithmetic); a
-week runs Sunday–Saturday. Streaks count **consecutive weeks meeting the
-target**, with the current week alive until it ends — so a 3×/week habit can
-actually carry a streak. Offline edits queue locally and replay oldest-first;
-a direct online write supersedes stale queued ones, deletes purge everything
-queued about that habit, and a write failing five times is dropped instead of
-blocking the queue. See `src/lib/sync.ts` for the documented rules.
+The unit of record is your **local calendar day** (DST-immune arithmetic). A
+week runs **Sunday–Saturday by default**, and which weekday starts it is a
+setting (Manage tab → "Week starts on") applied consistently to history,
+resilience, streaks and the adaptive plan.
+
+Streaks count **consecutive weeks meeting the target**, with the current week
+alive until it ends — so a 3×/week habit can actually carry a streak.
+
+### History is never rewritten
+
+A weekly target is a **schedule, not a number**. Each change appends a row to
+`habit_targets` `(habit_id, effective_from, target_per_week)`, and a week is
+judged by the version in force when that week *started*. So:
+
+- Raising 3/week to 5/week leaves three weeks of exactly 3 as three met weeks.
+- Lowering 5/week to 3/week does not retroactively credit weeks kept at 3.
+- A change made mid-week applies from the next week — the only defensible
+  reading, since the week had already begun under the old goal.
+
+`habits.target_per_week` remains as the current value so existing reads stay
+cheap; the schedule is the source of truth.
+
+### Pauses are not failures
+
+Archiving a habit opens an interval in `habit_pauses`; restoring closes it.
+Weeks inside one are **excluded**, not counted as zeros — an intentional eight
+week break does not produce an eight week "failure gap", a comeback nobody owed,
+or an adaptive floor recovered from weeks you were not trying. A week is
+excluded only when at least 4 of its 7 days were paused, so a break that clips a
+week does not erase it. The pause rule lives in `updateHabit`, so no caller can
+archive a habit without recording it.
+
+Exports carry target history and pauses, so a restore keeps the meaning of every
+past week.
+
+### Offline
+
+Offline edits queue locally and replay oldest-first; a direct online write
+supersedes stale queued ones, deletes purge everything queued about that habit,
+and a write failing five times is dropped instead of blocking the queue. See
+`src/lib/sync.ts` for the documented rules.
+
+### Reading a habit
+
+`src/lib/insights.ts` derives observations from the check-in log with no model
+and no network call: typical week, usual day, where in the week it lands, how
+often you return after an empty week, whether the goal sits above your recent
+pace, and whether your weeks vary. Each states the numbers behind it, and below
+four observed weeks it returns **nothing** rather than a sentence about two data
+points. See "What it refuses to say" in its header for the rules.
 
 ## Deleting data
 
@@ -171,9 +214,13 @@ Pulse mirror contract, import/export robustness, backend data isolation
 (cross-user access attempts through the query layer), auth primitives, and the
 behaviour of an unreachable database. Everything touching the backend runs
 against in-process PGlite, so the suite needs no database service and can
-never reach a real one. E2E drives the real app end-to-end — signup,
-check-ins, offline replay, multi-tab sync — against a throwaway Postgres
-service in CI, so the browser matrix exercises the same driver production uses.
+never reach a real one. `tests/migrations.test.ts` additionally executes every
+file in `supabase/migrations/` against PGlite and asserts the tables, the
+target-version backfill and that an anonymous role cannot read habit data — a
+migration that does not apply is caught in the unit suite rather than at first
+habit creation in CI. E2E drives the real app end-to-end — signup, check-ins,
+offline replay, multi-tab sync — against a throwaway Postgres service in CI,
+which applies all migrations in filename order.
 
 ## Scripts
 
