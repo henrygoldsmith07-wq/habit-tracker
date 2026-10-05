@@ -5,52 +5,56 @@ import type { AdaptivePlan } from "./adaptive";
  *
  * This is the app's answer to "what should I do now?", and it is deliberately
  * not a reward or a streak: it describes the remaining, honest state of the
- * week. Two ideas drive the wording:
+ * week. Three ideas drive the wording:
  *
  *  - A week that has already met its target says so and stops. Telling someone
  *    what is left when nothing is left is how a weekly tracker quietly becomes
  *    a daily to-do list.
  *  - A week the target can no longer reach says that plainly and points at what
- *    is still within reach, rather than implying it is still winnable.
+ *    is still within reach, rather than implying the week is still winnable.
+ *  - Impossibility is stated as arithmetic, never as a verdict. "3 is out of
+ *    reach" is a fact about the calendar; "you failed" is a judgement about the
+ *    person, and this app does not make those.
  *
- * `steady` weeks get the plainest possible phrasing: how many are still owed and
- * how many days remain. No pressure beyond the arithmetic.
+ * The order of the branches matters and is load-bearing: the unreachable check
+ * comes before the state-specific ones, because `protect`, `recover` and
+ * `steady` can *all* co-occur with an unreachable target, and every one of them
+ * would otherwise produce a message implying the normal target is still live.
  */
 export function nextStep(plan: AdaptivePlan, habitName?: string): string {
   const prefix = habitName ? `${habitName}: ` : "";
   const { normalTarget, floor, daysLeftInWeek, remainingToTarget, targetUnreachable, state } = plan;
 
+  const have = normalTarget - remainingToTarget;
+  const days = daysLeftInWeek === 1 ? "1 day left" : `${daysLeftInWeek} days left`;
+
   // Week's target is already met: say done and release them.
   if (remainingToTarget === 0) {
-    return `${prefix}target met this week — nothing more needed until Sunday.`;
+    return `${prefix}target met this week — nothing more needed until the week ends.`;
   }
 
-  // The normal target can't be reached with the days left. Say so honestly and
-  // point at the reachable minimum instead of pretending the bar is live.
+  // The normal target can't be reached with the days left. This branch is
+  // deliberately ahead of the state branches: a person whose week is arithmetically
+  // lost must never be told to go and get the target, whichever adaptive state
+  // they happen to be in.
   if (targetUnreachable) {
-    const toFloor = Math.max(0, floor - (normalTarget - remainingToTarget));
-    if (state === "protect") {
-      const reach =
-        toFloor <= 0
-          ? `the week already holds ${normalTarget - remainingToTarget}`
-          : `${toFloor} more keeps it alive`;
-      return `${prefix}${normalTarget} is out of reach for this week — ${reach}.`;
+    const toFloor = Math.max(0, floor - have);
+    if (toFloor <= 0) {
+      return `${prefix}${normalTarget} is out of reach for this week — it already holds ${have}. ${days}.`;
     }
+    return `${prefix}${normalTarget} is out of reach for this week — ${toFloor} more keeps it alive (${days}).`;
   }
 
   // A floor is active (protect or recover): lead with the floor, note the path.
   if (state === "protect" || state === "recover") {
-    const have = normalTarget - remainingToTarget;
     const toFloor = Math.max(0, floor - have);
     const base = toFloor === 0 ? `floor of ${floor} is already met` : `${toFloor} more hits the floor of ${floor}`;
-    const days = daysLeftInWeek === 1 ? "1 day left" : `${daysLeftInWeek} days left`;
     return `${prefix}${base} (${days}). Goal stays ${normalTarget}.`;
   }
 
   // Steady: the honest, unpressured arithmetic.
   const noun = remainingToTarget === 1 ? "check-in" : "check-ins";
-  const days = daysLeftInWeek === 1 ? "day" : "days";
-  return `${prefix}${remainingToTarget} ${noun} to reach ${normalTarget} this week — ${daysLeftInWeek} ${days} left.`;
+  return `${prefix}${remainingToTarget} ${noun} to reach ${normalTarget} this week — ${days}.`;
 }
 
 /**
@@ -60,8 +64,8 @@ export function nextStep(plan: AdaptivePlan, habitName?: string): string {
  */
 export function targetPaceNote(plan: AdaptivePlan): string | null {
   if (!plan.targetAboveRecentPace) return null;
-  const recent = plan.recentWeekCounts.filter((count) => count > 0);
-  if (recent.length === 0) return null;
-  const median = [...recent].sort((a, b) => a - b)[Math.floor((recent.length - 1) / 2)] ?? recent[0];
-  return `Your recent weeks have averaged ${median}. ${plan.normalTarget} is still the goal — change it in Manage if that no longer fits.`;
+  const counts = plan.recentWeekCounts;
+  if (counts.length === 0 || !counts.some((count) => count > 0)) return null;
+  const median = [...counts].sort((a, b) => a - b)[Math.floor((counts.length - 1) / 2)] ?? counts[0];
+  return `Your recent weeks have landed around ${median}. ${plan.normalTarget} is still the goal — change it in Manage if that no longer fits.`;
 }

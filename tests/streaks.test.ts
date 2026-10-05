@@ -230,6 +230,7 @@ describe("resilienceProfile", () => {
       survivalRate: 0,
       longestAliveRun: 0,
       longestGap: 0,
+      pausedWeeks: 0,
       returnedAfterMissWeeks: 0,
       returnableMissWeeks: 0,
     });

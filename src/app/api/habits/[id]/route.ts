@@ -1,7 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { countActiveHabits, deleteHabit, getHabit, toClient, updateHabit } from "@/lib/db";
+import {
+  beginPause,
+  countActiveHabits,
+  deleteHabit,
+  endPause,
+  getHabit,
+  toClient,
+  updateHabit,
+  withTransaction,
+} from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
+import { isValidISODate, localDayOf } from "@/lib/date";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
@@ -9,6 +19,13 @@ const HEX = /^#[0-9A-Fa-f]{6}$/;
  * Partial update — rename/recolour/retarget and archiving all go through
  * here. Ownership is enforced by the scoped lookup: another user's habit id
  * is indistinguishable from a nonexistent one.
+ *
+ * Two things are recorded as *intervals* rather than overwritten:
+ *  - A target change starts a new version effective from the day it was made,
+ *    so it cannot re-score weeks that already happened.
+ *  - Archiving opens a pause interval, and restoring closes it. An archived
+ *    habit is one the person deliberately set aside; the weeks it spent
+ *    archived are excluded from its ledger rather than recorded as failures.
  */
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { user, denial } = await requireUser(req);
@@ -17,6 +34,17 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const { id } = await ctx.params;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const fields: Parameters<typeof updateHabit>[2] = {};
+
+  // The client knows which calendar day the person is actually living on; the
+  // server only guesses from its own clock. Prefer the client when it sends a
+  // well-formed day.
+  let effectiveDay = localDayOf(new Date().toISOString());
+  if (body.effective_day !== undefined) {
+    if (typeof body.effective_day !== "string" || !isValidISODate(body.effective_day)) {
+      return json({ error: "effective_day must be YYYY-MM-DD" }, 400);
+    }
+    effectiveDay = body.effective_day;
+  }
 
   if (body.name !== undefined) {
     if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 80) {
@@ -56,7 +84,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
   }
 
-  const updated = await updateHabit(user.id, id, fields);
+  // The habit row and its interval records move together: a habit can never be
+  // archived without a pause, or paused without being archived.
+  const updated = await withTransaction(async (tx) => {
+    const row = await updateHabit(user.id, id, fields, { effectiveDay, client: tx });
+    if (!row) return undefined;
+    if (fields.archived === true) await beginPause(user.id, id, effectiveDay, tx);
+    if (fields.archived === false) await endPause(user.id, id, effectiveDay, tx);
+    return row;
+  });
   if (!updated) return json({ error: "Habit not found" }, 404);
   return NextResponse.json(toClient(updated));
 }
@@ -66,7 +102,7 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
   if (denial) return denial;
 
   const { id } = await ctx.params;
-  // Check-ins cascade via foreign keys.
+  // Check-ins, target versions and pause intervals all cascade via foreign keys.
   if (!(await deleteHabit(user.id, id))) return json({ error: "Habit not found" }, 404);
   return NextResponse.json({ ok: true });
 }

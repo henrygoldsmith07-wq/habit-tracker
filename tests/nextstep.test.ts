@@ -17,7 +17,7 @@ describe("nextStep", () => {
     const plan = adaptivePlan(4, history, "2025-09-03");
 
     expect(plan.remainingToTarget).toBe(0);
-    expect(nextStep(plan)).toBe("target met this week — nothing more needed until Sunday.");
+    expect(nextStep(plan)).toBe("target met this week — nothing more needed until the week ends.");
   });
 
   it("counts down the steady week without pressure", () => {
@@ -109,7 +109,7 @@ describe("targetPaceNote", () => {
     const note = targetPaceNote(plan);
 
     expect(note).not.toBeNull();
-    expect(note).toContain("averaged 2");
+    expect(note).toContain("landed around 2");
     expect(note).toContain("4 is still the goal");
     expect(note).toContain("Manage");
   });

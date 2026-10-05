@@ -1,4 +1,4 @@
-import type { DbCheckin, DbHabit, HabitExportV1 } from "./types";
+import type { DbCheckin, DbHabitExport, HabitExportV1 } from "./types";
 import { isValidISODate } from "./date";
 
 /** The export bundle version this build writes. Imports accept exactly this. */
@@ -10,9 +10,9 @@ export const EXPORT_SCHEMA_VERSION = 1;
  * elsewhere create a habit whose primary key is a placeholder forever.
  */
 export function exportableRows(
-  habits: readonly DbHabit[],
+  habits: readonly DbHabitExport[],
   checkins: readonly DbCheckin[],
-): { habits: DbHabit[]; checkins: DbCheckin[] } {
+): { habits: DbHabitExport[]; checkins: DbCheckin[] } {
   const ids = new Set(habits.filter((h) => !h.id.startsWith("temp-")).map((h) => h.id));
   return {
     habits: habits.filter((h) => ids.has(h.id)),
@@ -32,9 +32,10 @@ export function exportableRows(
  * a backup merge rather than duplicate.
  */
 export function buildExport(args: {
-  habits: DbHabit[];
+  habits: DbHabitExport[];
   checkins: DbCheckin[];
   pulseOptIn: boolean;
+  weekStartDay?: number;
   userId?: string | null;
   exportedAt?: string;
 }): HabitExportV1 {
@@ -47,7 +48,10 @@ export function buildExport(args: {
     userId: undefined,
     habits: args.habits.map(sanitizeHabit),
     checkins: args.checkins.map(sanitizeCheckin),
-    settings: { pulseOptIn: Boolean(args.pulseOptIn) },
+    settings: {
+      pulseOptIn: Boolean(args.pulseOptIn),
+      weekStartDay: clampInt(args.weekStartDay, 0, 6, 0),
+    },
   };
 }
 
@@ -71,13 +75,19 @@ export function validateImport(raw: unknown): ImportResult {
   if (typeof o.settings !== "object" || o.settings === null) return { ok: false, error: "settings missing" };
   const settings = o.settings as Record<string, unknown>;
   if (typeof settings.pulseOptIn !== "boolean") return { ok: false, error: "settings.pulseOptIn must be boolean" };
+  if (
+    settings.weekStartDay !== undefined &&
+    (!Number.isInteger(settings.weekStartDay) || (settings.weekStartDay as number) < 0 || (settings.weekStartDay as number) > 6)
+  ) {
+    return { ok: false, error: "settings.weekStartDay must be 0-6" };
+  }
 
   for (const h of o.habits) {
     const err = validateHabit(h);
     if (err) return { ok: false, error: `habit: ${err}` };
   }
   for (const c of o.checkins) {
-    const err = validateCheckin(c, o.habits as DbHabit[]);
+    const err = validateCheckin(c, o.habits as DbHabitExport[]);
     if (err) return { ok: false, error: `checkin: ${err}` };
   }
 
@@ -101,7 +111,7 @@ export function parseImportJSON(json: string): ImportResult {
   }
 }
 
-function sanitizeHabit(h: DbHabit): DbHabit {
+function sanitizeHabit(h: DbHabitExport): DbHabitExport {
   return {
     id: String(h.id),
     // Emptied rather than omitted: `DbHabit` requires the field, and an empty
@@ -115,6 +125,23 @@ function sanitizeHabit(h: DbHabit): DbHabit {
     sort_order: Number.isFinite(h.sort_order) ? h.sort_order : 0,
     archived: Boolean(h.archived),
     created_at: isISODate(h.created_at) ? h.created_at : new Date().toISOString(),
+    // Target history travels with the habit: a backup that kept only today's
+    // target would silently re-score every week the person ever lived through.
+    targets: Array.isArray(h.targets)
+      ? h.targets
+          .filter((t) => t && typeof t.effectiveFrom === "string" && isValidISODate(t.effectiveFrom))
+          .map((t) => ({ effectiveFrom: t.effectiveFrom, targetPerWeek: clampInt(t.targetPerWeek, 1, 7, 1) }))
+          .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? -1 : a.effectiveFrom > b.effectiveFrom ? 1 : 0))
+      : [],
+    pauses: Array.isArray(h.pauses)
+      ? h.pauses
+          .filter((p) => p && typeof p.startDay === "string" && isValidISODate(p.startDay))
+          .map((p) => ({
+            startDay: p.startDay,
+            endDay: typeof p.endDay === "string" && isValidISODate(p.endDay) ? p.endDay : null,
+          }))
+          .sort((a, b) => (a.startDay < b.startDay ? -1 : 1))
+      : [],
   };
 }
 
@@ -141,10 +168,35 @@ function validateHabit(h: unknown): string | null {
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
   // user_id optional on import: will be reassigned to importing user
   if (o.user_id !== undefined && typeof o.user_id !== "string") return "user_id string";
+  // Target history is optional (v1 exports predate it) but must be well-formed
+  // when present: a malformed version would corrupt every past week's meaning.
+  if (o.targets !== undefined) {
+    if (!Array.isArray(o.targets)) return "targets must be an array";
+    for (const t of o.targets as unknown[]) {
+      const v = t as Record<string, unknown>;
+      if (typeof v?.effectiveFrom !== "string" || !isValidISODate(v.effectiveFrom)) {
+        return "target effectiveFrom YYYY-MM-DD";
+      }
+      if (!Number.isInteger(v.targetPerWeek) || (v.targetPerWeek as number) < 1 || (v.targetPerWeek as number) > 7) {
+        return "target targetPerWeek 1-7";
+      }
+    }
+  }
+  if (o.pauses !== undefined) {
+    if (!Array.isArray(o.pauses)) return "pauses must be an array";
+    for (const p of o.pauses as unknown[]) {
+      const v = p as Record<string, unknown>;
+      if (typeof v?.startDay !== "string" || !isValidISODate(v.startDay)) return "pause startDay YYYY-MM-DD";
+      if (v.endDay !== null && v.endDay !== undefined && (typeof v.endDay !== "string" || !isValidISODate(v.endDay))) {
+        return "pause endDay YYYY-MM-DD";
+      }
+      if (typeof v.endDay === "string" && v.endDay < v.startDay) return "pause endDay before startDay";
+    }
+  }
   return null;
 }
 
-function validateCheckin(c: unknown, habits: DbHabit[]): string | null {
+function validateCheckin(c: unknown, habits: DbHabitExport[]): string | null {
   if (typeof c !== "object" || c === null) return "must be object";
   const o = c as Record<string, unknown>;
   if (typeof o.id !== "string" || !o.id) return "id required";

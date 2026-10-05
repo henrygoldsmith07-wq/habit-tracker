@@ -1,4 +1,6 @@
-import { localDayOf, startOfWeekISO } from "./date";
+import { addDays, localDayOf, startOfWeek, type WeekStart } from "./date";
+import { isPausedWeek, normalisePauses, type PauseList } from "./pauses";
+import { scheduleOf, targetForWeek, type TargetSchedule } from "./targets";
 
 export interface ResilienceWeek {
   weekStart: string;
@@ -6,20 +8,22 @@ export interface ResilienceWeek {
 }
 
 export interface ResilienceProfile {
-  /** Number of completed weeks included in the resilience ledger. */
+  /** Number of completed, non-paused weeks included in the ledger. */
   observedWeeks: number;
   /** Weeks with at least one check-in — the habit stayed alive. */
   survivedWeeks: number;
-  /** Weeks that reached the person's normal target. */
+  /** Weeks that reached the target that applied in that week. */
   metWeeks: number;
-  /** Weeks with a check-in that fell short of the normal target. */
+  /** Weeks with a check-in that fell short of that week's own target. */
   difficultWeeks: number;
   /** Survived weeks divided by observed weeks, from 0 to 1. */
   survivalRate: number;
-  /** The longest run of consecutive weeks the habit stayed alive. */
+  /** The longest run of consecutive observed weeks the habit stayed alive. */
   longestAliveRun: number;
-  /** The longest run of consecutive weeks with no check-in at all. */
+  /** The longest run of consecutive observed weeks with no check-in at all. */
   longestGap: number;
+  /** Weeks excluded from the ledger because the habit was deliberately paused. */
+  pausedWeeks: number;
   /**
    * Of the weeks that followed an empty one, how many came back to life.
    *
@@ -40,23 +44,36 @@ export interface ResilienceProfile {
  * profile uses the most recent eight completed weeks and respects the habit's
  * creation week so an account never gets credit for time before the habit
  * existed.
+ *
+ * Weeks inside an intentional pause are excluded outright. They are not zeros:
+ * excluding them is the difference between "you drifted for six weeks" and "you
+ * paused for six weeks", which are completely different facts about a person.
  */
 export function resilienceProfile(
-  targetPerWeek: number,
+  target: number | TargetSchedule,
   weeks: readonly ResilienceWeek[],
   todayISO: string,
   createdAt?: string,
+  pauses: PauseList = [],
+  weekStartDay: WeekStart = 0,
 ): ResilienceProfile {
-  const normalTarget = clamp(Math.round(targetPerWeek), 1, 7);
-  const currentWeekStart = startOfWeekISO(todayISO);
-  const createdWeekStart = createdAt ? startOfWeekISO(localDayOf(createdAt)) : null;
-  const observed = weeks
+  const schedule = scheduleOf(target, createdDayOf(createdAt));
+  const currentWeekStart = startOfWeek(todayISO, weekStartDay);
+  const createdWeekStart = createdAt ? startOfWeek(localDayOf(createdAt), weekStartDay) : null;
+  const pauseList = normalisePauses(pauses);
+
+  const inLedger = weeks
     .filter((week) => week.weekStart < currentWeekStart)
     .filter((week) => !createdWeekStart || week.weekStart >= createdWeekStart)
-    .slice(-8);
+    .filter((week) => !isPausedWeek(pauseList, week.weekStart, addDays(week.weekStart, 6)));
+  const observed = inLedger.slice(-8);
+
+  const barFor = (weekStart: string): number => targetForWeek(schedule, weekStart);
   const survivedWeeks = observed.filter((week) => week.count > 0).length;
-  const metWeeks = observed.filter((week) => week.count >= normalTarget).length;
-  const difficultWeeks = observed.filter((week) => week.count > 0 && week.count < normalTarget).length;
+  const metWeeks = observed.filter((week) => week.count >= barFor(week.weekStart)).length;
+  const difficultWeeks = observed.filter(
+    (week) => week.count > 0 && week.count < barFor(week.weekStart),
+  ).length;
 
   const { longestAliveRun, longestGap } = runsOf(observed);
   // A miss only has a "return" in it when a later observed week existed to come
@@ -77,9 +94,14 @@ export function resilienceProfile(
     survivalRate: observed.length === 0 ? 0 : survivedWeeks / observed.length,
     longestAliveRun,
     longestGap,
+    pausedWeeks: inLedger.length - observed.length,
     returnedAfterMissWeeks,
     returnableMissWeeks,
   };
+}
+
+function createdDayOf(createdAt?: string): string {
+  return createdAt ? localDayOf(createdAt) : "0000-01-01";
 }
 
 /** Longest run of consecutive survived weeks, and longest run of empty ones. */
@@ -100,8 +122,4 @@ function runsOf(observed: readonly ResilienceWeek[]): { longestAliveRun: number;
     if (gap > longestGap) longestGap = gap;
   }
   return { longestAliveRun, longestGap };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }

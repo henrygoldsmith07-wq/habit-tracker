@@ -80,10 +80,53 @@ export function addDays(iso: string, n: number): string {
   return fromUtcAnchor(utcAnchor(iso) + n * MS_PER_DAY);
 }
 
-/** The Sunday that starts the week containing `iso` (weeks run Sunday-Saturday). */
+/**
+ * Which weekday a week starts on, as a JS day index (0 = Sunday).
+ *
+ * Sunday-start is the historical default and stays the default: changing it
+ * silently would move every boundary in every existing account's history. It is
+ * a parameter now so a person whose week genuinely starts on Monday can say so,
+ * and so the rest of the app stops hard-coding the assumption.
+ */
+export type WeekStart = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export const DEFAULT_WEEK_START: WeekStart = 0;
+
+export const WEEK_START_LABELS: Record<WeekStart, string> = {
+  0: "Sunday",
+  1: "Monday",
+  2: "Tuesday",
+  3: "Wednesday",
+  4: "Thursday",
+  5: "Friday",
+  6: "Saturday",
+};
+
+/** Coerces arbitrary input to a valid week start, defaulting to Sunday. */
+export function toWeekStart(value: unknown): WeekStart {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 6 ? (n as WeekStart) : DEFAULT_WEEK_START;
+}
+
+/**
+ * The first day of the week containing `iso`.
+ *
+ * The weekday of a calendar label is zone-free, so this stays exact regardless
+ * of the viewer's timezone or a DST transition on the boundary day.
+ */
+export function startOfWeek(iso: string, weekStart: WeekStart = DEFAULT_WEEK_START): string {
+  const anchor = utcAnchor(iso);
+  const weekday = new Date(anchor).getUTCDay();
+  return fromUtcAnchor(anchor - (((weekday - weekStart + 7) % 7) as number) * MS_PER_DAY);
+}
+
+/**
+ * Sunday-start weeks, for callers that have not yet been given a week-start
+ * preference. Kept as a named alias so every remaining use site is a visible
+ * decision rather than an accident.
+ */
 export function startOfWeekISO(iso: string): string {
-  // getUTCDay of the anchor: the weekday of a calendar label is zone-free.
-  return fromUtcAnchor(utcAnchor(iso) - new Date(utcAnchor(iso)).getUTCDay() * MS_PER_DAY);
+  return startOfWeek(iso, DEFAULT_WEEK_START);
 }
 
 /** `count` consecutive days ending at `endISO` (inclusive), oldest first. */

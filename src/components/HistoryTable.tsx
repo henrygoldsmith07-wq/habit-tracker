@@ -86,10 +86,14 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
                     </div>
                   </div>
                 </th>
-                {view.weeks.map((week) => {
+                {view.weeks.map((week, weekIndex) => {
                   const isOpen = week.weekStart === currentWeekStart;
-                  const met = week.count >= view.targetPerWeek;
+                  // Each week is judged against the target that applied *that*
+                  // week, not today's. Changing a goal must not repaint the past.
+                  const bar = view.weekTargets[weekIndex] ?? view.targetPerWeek;
+                  const met = week.count >= bar;
                   const survived = week.count > 0;
+                  const changedBar = bar !== view.targetPerWeek;
                   // An open week is never styled as a result in either direction.
                   const markerClass = isOpen
                     ? "border border-dashed border-ink3"
@@ -107,11 +111,17 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
                         : "empty";
                   return (
                     <td key={week.weekStart} className="px-3 py-3 text-right tabular-nums">
-                      <span className="inline-flex items-center gap-1.5" title={`${week.count}/${view.targetPerWeek}, ${markerLabel}`}>
+                      <span
+                        className="inline-flex items-center gap-1.5"
+                        title={`${week.count}/${bar}, ${markerLabel}${changedBar ? ` (target was ${bar} that week)` : ""}`}
+                      >
                         <span className={`h-2 w-2 rounded-full ${markerClass}`} aria-hidden="true" />
                         <span className={isOpen ? "text-ink2" : met ? "font-semibold text-success" : survived ? "text-review" : "text-ink2"}>
-                          {week.count}/{view.targetPerWeek}
+                          {week.count}/{bar}
                           {isOpen ? <span className="sr-only"> (week still open)</span> : null}
+                          {changedBar && !isOpen ? (
+                            <span className="sr-only"> (target was {bar} that week)</span>
+                          ) : null}
                         </span>
                       </span>
                     </td>
@@ -129,7 +139,8 @@ export function HistoryTable({ views }: { views: readonly HabitView[] }) {
       </div>
       <p className="text-xs text-ink3">
         * the current week is still open. “Weeks met” counts consecutive weeks that reached the target; the current week
-        is not counted until it ends.
+        is not counted until it ends. Each week is shown against the target that applied at the time — changing a goal
+        today never repaints last month.
       </p>
     </div>
   );

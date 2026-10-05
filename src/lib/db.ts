@@ -22,6 +22,9 @@
  */
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { localDayOf } from "./date";
+import type { PauseInterval } from "./pauses";
+import type { TargetVersion } from "./targets";
 
 export interface UserRow {
   id: string;
@@ -46,6 +49,22 @@ export interface CheckinRow {
   habit_id: string;
   day: string;
   completed: boolean;
+  created_at: string;
+}
+
+/** One version of a habit's weekly target, effective from a local day onward. */
+export interface HabitTargetRow {
+  habit_id: string;
+  effective_from: string;
+  target_per_week: number;
+  created_at: string;
+}
+
+/** One intentional-inactivity interval. `end_day` null while still paused. */
+export interface HabitPauseRow {
+  habit_id: string;
+  start_day: string;
+  end_day: string | null;
   created_at: string;
 }
 
@@ -81,7 +100,8 @@ const SCHEMA = `
     id text primary key,
     email text not null unique,
     password_hash text not null,
-    created_at text not null
+    created_at text not null,
+    week_start_day integer not null default 0
   );
   create table if not exists sessions (
     id text primary key,
@@ -110,6 +130,22 @@ const SCHEMA = `
     unique (habit_id, day)
   );
   create index if not exists checkins_habit_day_idx on checkins (habit_id, day desc);
+  create table if not exists habit_targets (
+    habit_id text not null references habits (id) on delete cascade,
+    effective_from text not null check (effective_from ~ '^\\d{4}-\\d{2}-\\d{2}$'),
+    target_per_week integer not null check (target_per_week between 1 and 7),
+    created_at text not null,
+    primary key (habit_id, effective_from)
+  );
+  create index if not exists habit_targets_habit_idx on habit_targets (habit_id, effective_from);
+  create table if not exists habit_pauses (
+    habit_id text not null references habits (id) on delete cascade,
+    start_day text not null check (start_day ~ '^\\d{4}-\\d{2}-\\d{2}$'),
+    end_day text check (end_day ~ '^\\d{4}-\\d{2}-\\d{2}$'),
+    created_at text not null,
+    primary key (habit_id, start_day)
+  );
+  create index if not exists habit_pauses_habit_idx on habit_pauses (habit_id, start_day);
 `;
 
 interface Driver extends Queryable {
@@ -312,7 +348,19 @@ export async function findHabitByIdGlobal(
 
 export async function insertHabit(
   userId: string,
-  input: { name: string; target_per_week: number; colour: string; sort_order?: number },
+  input: {
+    name: string;
+    target_per_week: number;
+    colour: string;
+    sort_order?: number;
+    /**
+     * The habit's creation day in the *person's* local calendar. The caller
+     * supplies it because the app's unit of record is the user's local day, and
+     * a server in UTC would otherwise stamp the wrong one.
+     */
+    createdDay?: string;
+  },
+  client?: Queryable,
 ): Promise<HabitRow> {
   const sortOrder = input.sort_order ?? (await listHabits(userId)).length;
   const row: HabitRow = {
@@ -325,6 +373,7 @@ export async function insertHabit(
     archived: false,
     created_at: new Date().toISOString(),
   };
+  const createdDay = input.createdDay ?? localDayOf(row.created_at);
   await query(
     "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
     [
@@ -337,7 +386,11 @@ export async function insertHabit(
       row.archived,
       row.created_at,
     ],
+    client,
   );
+  // Every habit has a target from the day it existed, so no historical week is
+  // ever left without a bar to be judged against.
+  await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, client);
   return row;
 }
 
@@ -345,9 +398,12 @@ export async function insertHabit(
 export async function updateHabit(
   userId: string,
   habitId: string,
-  fields: Partial<Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived">>,
-  client?: Queryable,
+  fields: Partial<
+    Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived">
+  >,
+  options: { effectiveDay?: string; client?: Queryable } = {},
 ): Promise<HabitRow | undefined> {
+  const client = options.client;
   const rows = await query<HabitRow>(
     `update habits set
        name = coalesce($3, name),
@@ -368,7 +424,17 @@ export async function updateHabit(
     ],
     client,
   );
-  return rows[0];
+  const updated = rows[0];
+  if (!updated) return undefined;
+
+  // A changed target becomes a new version rather than overwriting the old one.
+  // This is the whole point of the table: last month's weeks keep the bar they
+  // were actually kept against.
+  if (fields.target_per_week !== undefined && fields.target_per_week !== null) {
+    const effectiveDay = options.effectiveDay ?? localDayOf(new Date().toISOString());
+    await upsertHabitTarget(userId, habitId, effectiveDay, fields.target_per_week, client);
+  }
+  return updated;
 }
 
 export async function deleteHabit(userId: string, habitId: string): Promise<boolean> {
@@ -397,6 +463,10 @@ export async function upsertImportedHabit(
     sort_order: number;
     archived: boolean;
     created_at: string;
+    /** Full target schedule carried by an export, oldest last. */
+    targets?: TargetVersion[];
+    /** Intentional inactivity carried by an export. */
+    pauses?: PauseInterval[];
   },
   client?: Queryable,
 ): Promise<{ id: string }> {
@@ -404,6 +474,7 @@ export async function upsertImportedHabit(
   if (holder && holder.user_id !== userId) {
     const rekeyed = randomUUID();
     await insertHabitRow(userId, { ...row, id: rekeyed }, client);
+    await restoreTargetHistory(userId, rekeyed, row, client);
     return { id: rekeyed };
   }
   if (holder) {
@@ -418,12 +489,58 @@ export async function upsertImportedHabit(
         sort_order: row.sort_order,
         archived: row.archived,
       },
-      client,
+      // The incoming target is the habit's *current* value, so it is recorded
+      // from its creation day — a restore must never make the person's own
+      // history look like it had a different target all along.
+      { effectiveDay: localDayOf(row.created_at), client },
     );
+    await restoreTargetHistory(userId, row.id, row, client);
     return { id: row.id };
   }
   await insertHabitRow(userId, row, client);
+  await restoreTargetHistory(userId, row.id, row, client);
   return { id: row.id };
+}
+
+/**
+ * Restores a habit's full target schedule and pause intervals after an import,
+ * so a backup keeps the meaning of every past week rather than flattening
+ * history onto whatever the current target happens to be.
+ */
+async function restoreTargetHistory(
+  userId: string,
+  habitId: string,
+  row: {
+    created_at: string;
+    target_per_week: number;
+    targets?: TargetVersion[];
+    pauses?: PauseInterval[];
+  },
+  client?: Queryable,
+): Promise<void> {
+  const createdDay = localDayOf(row.created_at);
+  for (const version of row.targets ?? []) {
+    if (typeof version?.effectiveFrom !== "string") continue;
+    await seedHabitTarget(userId, habitId, version.effectiveFrom, version.targetPerWeek, client);
+  }
+  // Always guarantee at least one version, even for a v1 export that predates
+  // target history.
+  await seedHabitTarget(userId, habitId, createdDay, row.target_per_week, client);
+
+  const pauses = row.pauses ?? [];
+  if (pauses.length > 0) {
+    await query("delete from habit_pauses where habit_id = $1", [habitId], client);
+    for (const pause of pauses) {
+      if (typeof pause?.startDay !== "string") continue;
+      await query(
+        `insert into habit_pauses (habit_id, start_day, end_day, created_at)
+         select h.id, $2, $3, $4 from habits h where h.id = $1 and h.user_id = $5
+         on conflict (habit_id, start_day) do update set end_day = excluded.end_day`,
+        [habitId, pause.startDay, pause.endDay ?? null, new Date().toISOString(), userId],
+        client,
+      );
+    }
+  }
 }
 
 async function insertHabitRow(
@@ -436,6 +553,8 @@ async function insertHabitRow(
     sort_order: number;
     archived: boolean;
     created_at: string;
+    targets?: TargetVersion[];
+    pauses?: PauseInterval[];
   },
   client?: Queryable,
 ): Promise<void> {
@@ -499,4 +618,158 @@ export async function deleteCheckin(
     [habitId, day, userId],
   );
   return rows.length > 0;
+}
+
+// ---------- historical targets ----------
+
+/**
+ * Every target version for one habit, oldest first.
+ *
+ * Ownership is derived through the habit join rather than trusting the caller's
+ * habit id, so a caller cannot read another account's target history.
+ */
+export async function listHabitTargets(userId: string, habitId: string): Promise<HabitTargetRow[]> {
+  return query<HabitTargetRow>(
+    `select t.* from habit_targets t
+       join habits h on h.id = t.habit_id
+      where h.user_id = $1 and t.habit_id = $2
+      order by t.effective_from`,
+    [userId, habitId],
+  );
+}
+
+/** All target versions for all of a user's habits, keyed by habit id. */
+export async function listTargetsForUser(
+  userId: string,
+): Promise<Record<string, HabitTargetRow[]>> {
+  const rows = await query<HabitTargetRow>(
+    `select t.* from habit_targets t
+       join habits h on h.id = t.habit_id
+      where h.user_id = $1
+      order by t.effective_from`,
+    [userId],
+  );
+  const out: Record<string, HabitTargetRow[]> = {};
+  for (const row of rows) {
+    (out[row.habit_id] ??= []).push(row);
+  }
+  return out;
+}
+
+/**
+ * Records a target version. Re-setting the same day replaces it rather than
+ * creating a second row for that day — a person correcting themselves twice in
+ * one day should not grow a phantom week.
+ */
+export async function upsertHabitTarget(
+  userId: string,
+  habitId: string,
+  effectiveFrom: string,
+  targetPerWeek: number,
+  client?: Queryable,
+): Promise<void> {
+  const rows = await query<{ habit_id: string }>(
+    `insert into habit_targets (habit_id, effective_from, target_per_week, created_at)
+     select h.id, $2, $3, $4 from habits h where h.id = $1 and h.user_id = $5
+     on conflict (habit_id, effective_from)
+       do update set target_per_week = excluded.target_per_week
+     returning habit_id`,
+    [habitId, effectiveFrom, targetPerWeek, new Date().toISOString(), userId],
+    client,
+  );
+  if (rows.length === 0) throw new Error("Unknown habit");
+}
+
+/**
+ * Seeds the first target version for a new or imported habit, from its creation
+ * day, so no week of its history is ever left without a target to be judged by.
+ */
+export async function seedHabitTarget(
+  userId: string,
+  habitId: string,
+  effectiveFrom: string,
+  targetPerWeek: number,
+  client?: Queryable,
+): Promise<void> {
+  await query(
+    `insert into habit_targets (habit_id, effective_from, target_per_week, created_at)
+     select h.id, $2, $3, $4 from habits h where h.id = $1 and h.user_id = $5
+     on conflict (habit_id, effective_from) do nothing`,
+    [habitId, effectiveFrom, targetPerWeek, new Date().toISOString(), userId],
+    client,
+  );
+}
+
+// ---------- intentional pauses ----------
+
+export async function listHabitPauses(userId: string, habitId: string): Promise<HabitPauseRow[]> {
+  return query<HabitPauseRow>(
+    `select p.* from habit_pauses p
+       join habits h on h.id = p.habit_id
+      where h.user_id = $1 and p.habit_id = $2
+      order by p.start_day`,
+    [userId, habitId],
+  );
+}
+
+export async function listPausesForUser(userId: string): Promise<Record<string, HabitPauseRow[]>> {
+  const rows = await query<HabitPauseRow>(
+    `select p.* from habit_pauses p
+       join habits h on h.id = p.habit_id
+      where h.user_id = $1
+      order by p.start_day`,
+    [userId],
+  );
+  const out: Record<string, HabitPauseRow[]> = {};
+  for (const row of rows) {
+    (out[row.habit_id] ??= []).push(row);
+  }
+  return out;
+}
+
+/** Opens a pause interval starting `startDay`. Idempotent for the same start. */
+export async function beginPause(
+  userId: string,
+  habitId: string,
+  startDay: string,
+  client?: Queryable,
+): Promise<void> {
+  await query(
+    `insert into habit_pauses (habit_id, start_day, end_day, created_at)
+     select h.id, $3, null, $4 from habits h where h.id = $2 and h.user_id = $5
+     on conflict (habit_id, start_day) do update set end_day = null`,
+    [habitId, habitId, startDay, new Date().toISOString(), userId],
+    client,
+  );
+}
+
+/** Closes the open pause at or before `endDay`. A no-op when none is open. */
+export async function endPause(
+  userId: string,
+  habitId: string,
+  endDay: string,
+  client?: Queryable,
+): Promise<void> {
+  await query(
+    `update habit_pauses p set end_day = $3
+       from habits h
+      where h.id = p.habit_id and h.user_id = $1 and p.habit_id = $2
+        and p.start_day <= $3 and p.end_day is null`,
+    [userId, habitId, endDay],
+    client,
+  );
+}
+
+// ---------- account settings ----------
+
+export async function getWeekStart(userId: string): Promise<number> {
+  const rows = await query<{ week_start_day: number }>(
+    "select week_start_day from users where id = $1",
+    [userId],
+  );
+  return Number(rows[0]?.week_start_day ?? 0);
+}
+
+export async function setWeekStart(userId: string, weekStartDay: number): Promise<void> {
+  await query("update users set week_start_day = $2 where id = $1", [userId, weekStartDay]);
 }
