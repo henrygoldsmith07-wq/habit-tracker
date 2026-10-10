@@ -49,6 +49,20 @@ export interface CheckinRow {
   habit_id: string;
   day: string;
   completed: boolean;
+  /**
+   * Optional quantity attached to a check-in (e.g. miles run, pages read).
+   * NULL for a plain boolean check-in so existing reads — which count DISTINCT
+   * completed days — are unchanged. Display-only: no streak, floor, target,
+   * resilience, or insight rule reads it.
+   */
+  value: number | null;
+  /**
+   * Optional short free-text note on a check-in. Display-only: no streak,
+   * floor, target, resilience, or insight rule reads it. This is the key
+   * invariant — the honest ledger measures *days completed*, never *how you
+   * felt*.
+   */
+  note: string | null;
   created_at: string;
 }
 
@@ -126,6 +140,8 @@ const SCHEMA = `
     habit_id text not null references habits (id) on delete cascade,
     day text not null check (day ~ '^\\d{4}-\\d{2}-\\d{2}$'),
     completed boolean not null default true,
+    value numeric null check (value >= 0),
+    note text null check (char_length(btrim(note)) between 1 and 500),
     created_at text not null,
     unique (habit_id, day)
   );
@@ -265,7 +281,16 @@ export function toClient(row: HabitRow | CheckinRow): ClientHabit | ClientChecki
   if ("target_per_week" in row) {
     return { ...row, archived: Boolean(row.archived), sort_order: Number(row.sort_order) };
   }
-  return { ...row, completed: Boolean(row.completed) };
+  // `value` is a Postgres `numeric`, which the driver returns as a string (or
+  // null). Normalising here keeps every consumer a number-or-null, so no route
+  // or component has to remember the column's wire type.
+  const checkin = row as CheckinRow;
+  return {
+    ...checkin,
+    completed: Boolean(checkin.completed),
+    value: checkin.value == null ? null : Number(checkin.value),
+    note: checkin.note ?? null,
+  };
 }
 
 // ---------- users & sessions (auth-server owns hashing/token logic) ----------
@@ -595,19 +620,36 @@ export type UpsertResult = "applied" | "unknown-habit";
  */
 export async function upsertCheckin(
   userId: string,
-  input: { habit_id: string; day: string; completed: boolean },
+  input: {
+    habit_id: string;
+    day: string;
+    completed: boolean;
+    /** Optional quantity. Omit/null to leave any existing value untouched. */
+    value?: number | null;
+    /** Optional note. Omit/null to leave any existing note untouched. */
+    note?: string | null;
+  },
   client?: Queryable,
 ): Promise<UpsertResult> {
+  // `value` and `note` merge rather than overwrite: a plain ✓ toggle that sends
+  // neither must not silently wipe a note the person already wrote. Passing an
+  // explicit value/note replaces it. `coalesce(param, column)` on the conflict
+  // arm gives exactly that; the insert arm uses the param directly.
   const rows = await query<{ id: string }>(
-    `insert into checkins (id, habit_id, day, completed, created_at)
-     select $1, h.id, $3, $4, $5 from habits h where h.id = $2 and h.user_id = $6
-     on conflict (habit_id, day) do update set completed = excluded.completed
+    `insert into checkins (id, habit_id, day, completed, value, note, created_at)
+     select $1, h.id, $3, $4, $5, $6, $7 from habits h where h.id = $2 and h.user_id = $8
+     on conflict (habit_id, day) do update set
+       completed = excluded.completed,
+       value = coalesce($5, checkins.value),
+       note = coalesce($6, checkins.note)
      returning id`,
     [
       randomUUID(),
       input.habit_id,
       input.day,
       input.completed,
+      input.value ?? null,
+      input.note ?? null,
       new Date().toISOString(),
       userId,
     ],

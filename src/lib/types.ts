@@ -22,6 +22,10 @@ export interface DbCheckin {
   /** The local calendar day — stored as "YYYY-MM-DD", never an instant. */
   day: string;
   completed: boolean;
+  /** Optional quantity (miles, pages…). Display-only; never scored. */
+  value?: number | null;
+  /** Optional short note. Display-only; never scored. */
+  note?: string | null;
   created_at: string;
 }
 

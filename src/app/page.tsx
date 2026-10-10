@@ -11,6 +11,7 @@ import { EveningNudgeSettings } from "@/components/EveningNudgeSettings";
 import { ExportImport } from "@/components/ExportImport";
 import { HistoryTable } from "@/components/HistoryTable";
 import { ManageList } from "@/components/ManageList";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { PulseSettings } from "@/components/PulseSettings";
 import { TodayList } from "@/components/TodayList";
 import { useAuth } from "@/lib/auth";
@@ -79,22 +80,25 @@ export default function Home() {
           <Logo size={28} />
           <h1 className="text-lg font-semibold tracking-tight">Habit</h1>
           <p className="hidden text-sm text-ink3 sm:block">keep the habit alive</p>
-          <nav aria-label="Sections" className="ml-auto">
-            <ul className="flex gap-1">
-              {TABS.map((entry) => (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    onClick={() => setTab(entry.id)}
-                    aria-current={tab === entry.id ? "page" : undefined}
-                    className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === entry.id ? "bg-surface text-ink" : "text-ink3 hover:text-ink"}`}
-                  >
-                    {entry.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
+            <nav aria-label="Sections">
+              <ul className="flex gap-1">
+                {TABS.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      onClick={() => setTab(entry.id)}
+                      aria-current={tab === entry.id ? "page" : undefined}
+                      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === entry.id ? "bg-surface text-ink" : "text-ink3 hover:text-ink"}`}
+                    >
+                      {entry.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </div>
         </div>
       </header>
 
@@ -118,7 +122,7 @@ export default function Home() {
         ) : null}
         {!data.loading ? (
           <>
-            {tab === "today" ? <TodayList views={active} today={data.today} toggle={data.toggle} /> : null}
+            {tab === "today" ? <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} /> : null}
             {tab === "history" ? <HistoryTable views={data.views} /> : null}
             {tab === "manage" ? (
               <div className="space-y-6">

@@ -24,6 +24,7 @@ import {
   writePulseOptIn,
 } from "./mirror";
 import {
+  CACHE,
   DATA_CHANGED_KEY,
   dropQueuedForCheckin,
   dropQueuedForHabit,
@@ -109,6 +110,26 @@ export function useHabitData() {
     return () => clearTimeout(timer);
   }, []);
 
+  // True once any real snapshot (live or cached) has populated the store, so a
+  // later offline refresh never replaces optimistic, queued edits with a stale
+  // cache — the queue already owns those until it replays on reconnect.
+  const hasLoadedRef = useRef(false);
+
+  /** Rebuilds every derived store from one payload shape — cache or network. */
+  const hydrate = useCallback((payload: HabitDataPayload) => {
+    const byHabit = new Map<string, Set<string>>();
+    for (const row of payload.checkins) {
+      if (!byHabit.has(row.habit_id)) byHabit.set(row.habit_id, new Set());
+      if (row.completed) byHabit.get(row.habit_id)!.add(row.day);
+    }
+    setHabits(payload.habits);
+    setCheckinRows(payload.checkins);
+    setCheckins(byHabit);
+    setTargetRows(payload.targets ?? {});
+    setPauseRows(payload.pauses ?? {});
+    setWeekStart(toWeekStart(payload.weekStartDay));
+  }, []);
+
   const refresh = useCallback(async () => {
     const seq = ++refreshSequence;
     const res = await api<HabitDataPayload>("/api/data");
@@ -117,31 +138,38 @@ export function useHabitData() {
       if (res.status === 401) {
         // Signed out (or session expired): show nothing rather than another
         // account's state — the auth gate takes over from here.
+        hasLoadedRef.current = false;
         setHabits([]);
         setCheckinRows([]);
         setCheckins(new Map());
         setTargetRows({});
         setPauseRows({});
         setError(null);
+      } else if (res.status === 0 && !hasLoadedRef.current) {
+        // Network failure on the FIRST load: serve the last good snapshot
+        // rather than a blank screen, so the app is readable offline. Later
+        // refreshes keep current state — which already carries the user's
+        // optimistic offline edits — instead of clobbering them with cache.
+        const cached = CACHE.read<HabitDataPayload | null>(null);
+        if (cached && Array.isArray(cached.habits)) {
+          hydrate(cached);
+          hasLoadedRef.current = true;
+          setError(null);
+        } else {
+          setError(res.message);
+        }
       } else {
         setError(res.message);
       }
       return;
     }
-    const rows = res.data.checkins;
-    const byHabit = new Map<string, Set<string>>();
-    for (const row of rows) {
-      if (!byHabit.has(row.habit_id)) byHabit.set(row.habit_id, new Set());
-      if (row.completed) byHabit.get(row.habit_id)!.add(row.day);
-    }
-    setHabits(res.data.habits);
-    setCheckinRows(rows);
-    setCheckins(byHabit);
-    setTargetRows(res.data.targets ?? {});
-    setPauseRows(res.data.pauses ?? {});
-    setWeekStart(toWeekStart(res.data.weekStartDay));
+    hasLoadedRef.current = true;
+    // Persist the fresh snapshot so the next offline launch has something to
+    // show. Best-effort: a blocked or full storage must never break loading.
+    CACHE.write(res.data);
+    hydrate(res.data);
     setError(null);
-  }, []);
+  }, [hydrate]);
 
   // A tab reopened the next morning must show the new day and fresh data
   // immediately — background timers fire late, so re-derive on focus too.

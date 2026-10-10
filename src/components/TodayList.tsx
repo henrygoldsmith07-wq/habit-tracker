@@ -1,20 +1,24 @@
 "use client";
 
 import type { HabitView } from "@/lib/data";
+import { DayStrip } from "./DayStrip";
 import { AdaptiveSummary } from "./AdaptiveSummary";
 import { EveningNudgeLine } from "./EveningNudge";
 import { HabitDetail } from "./HabitDetail";
 import { nextStep } from "@/lib/nextstep";
 import { ResilienceSummary } from "./ResilienceSummary";
+import type { WeekStart } from "@/lib/date";
 
 interface TodayListProps {
   views: readonly HabitView[];
   /** The hook's rolling local day — stays correct when the tab crosses midnight. */
   today: string;
+  /** Which weekday the week starts on, so the day strip buckets consistently. */
+  weekStart: WeekStart;
   toggle: (habitId: string, day: string, completed: boolean) => Promise<void>;
 }
 
-export function TodayList({ views, today, toggle }: TodayListProps) {
+export function TodayList({ views, today, weekStart, toggle }: TodayListProps) {
   if (views.length === 0) {
     return (
       <p className="rounded-xl border border-line bg-surface p-6 text-ink2">
@@ -80,6 +84,9 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
                 >
                   <div className="h-full rounded-full bg-success transition-all" style={{ width: `${pct}%` }} />
                 </div>
+                {/* Backfill any earlier day of this week — the ✓ above only ever
+                    logs today, and forgetting a Tuesday should be recoverable. */}
+                <DayStrip view={view} today={today} weekStart={weekStart} toggle={toggle} />
                 <HabitDetail view={view} />
               </div>
             </li>
