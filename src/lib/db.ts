@@ -624,24 +624,30 @@ export async function upsertCheckin(
     habit_id: string;
     day: string;
     completed: boolean;
-    /** Optional quantity. Omit/null to leave any existing value untouched. */
+    /**
+     * Optional quantity. *Absent* the key = leave any stored value untouched
+     * (a plain ✓). *Present* = set authoritatively, so an explicit null clears.
+     */
     value?: number | null;
-    /** Optional note. Omit/null to leave any existing note untouched. */
+    /** Same presence semantics as `value`. */
     note?: string | null;
   },
   client?: Queryable,
 ): Promise<UpsertResult> {
-  // `value` and `note` merge rather than overwrite: a plain ✓ toggle that sends
-  // neither must not silently wipe a note the person already wrote. Passing an
-  // explicit value/note replaces it. `coalesce(param, column)` on the conflict
-  // arm gives exactly that; the insert arm uses the param directly.
+  // Presence is meaning, not value. `"value" in input` decides whether this call
+  // manages the column at all: absent → preserve whatever is stored (so a plain
+  // ✓ never wipes a note); present → set it, and an explicit null clears it.
+  // The `case when $::boolean` arms encode exactly that; the insert arm uses the
+  // param, which is null when the field is not being managed.
+  const manageValue = "value" in input;
+  const manageNote = "note" in input;
   const rows = await query<{ id: string }>(
     `insert into checkins (id, habit_id, day, completed, value, note, created_at)
      select $1, h.id, $3, $4, $5, $6, $7 from habits h where h.id = $2 and h.user_id = $8
      on conflict (habit_id, day) do update set
        completed = excluded.completed,
-       value = coalesce($5, checkins.value),
-       note = coalesce($6, checkins.note)
+       value = case when $9::boolean then $5 else checkins.value end,
+       note = case when $10::boolean then $6 else checkins.note end
      returning id`,
     [
       randomUUID(),
@@ -652,6 +658,8 @@ export async function upsertCheckin(
       input.note ?? null,
       new Date().toISOString(),
       userId,
+      manageValue,
+      manageNote,
     ],
     client,
   );

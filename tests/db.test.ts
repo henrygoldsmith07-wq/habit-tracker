@@ -93,6 +93,35 @@ describe("backend data layer — checkins", () => {
     expect((await listCheckins(carol.id))[0].completed).toBe(false);
   });
 
+  it("manages note/value by presence: absent preserves, explicit null clears", async () => {
+    // Reuse the shared DAY so this test never changes the check-in count the
+    // other tests in this block assert on.
+    const day = DAY;
+    // PGlite returns `numeric` as a string; the app normalises via toClient, so
+    // coerce here the way a consumer would see it.
+    const storedValue = async (): Promise<number | null> => {
+      const row = (await listCheckins(carol.id)).find((r) => r.day === day);
+      return row?.value == null ? null : Number(row.value);
+    };
+    const storedNote = async (): Promise<string | null> =>
+      (await listCheckins(carol.id)).find((r) => r.day === day)?.note ?? null;
+
+    // Present keys set the metadata.
+    await upsertCheckin(carol.id, { habit_id: habit.id, day, completed: true, value: 5, note: "miles" });
+    expect(await storedValue()).toBe(5);
+    expect(await storedNote()).toBe("miles");
+
+    // A plain completion (no value/note keys) must NOT wipe what is stored.
+    await upsertCheckin(carol.id, { habit_id: habit.id, day, completed: true });
+    expect(await storedValue()).toBe(5);
+    expect(await storedNote()).toBe("miles");
+
+    // Explicit null clears — the difference that makes "remove my note" possible.
+    await upsertCheckin(carol.id, { habit_id: habit.id, day, completed: true, value: null, note: null });
+    expect(await storedValue()).toBeNull();
+    expect(await storedNote()).toBeNull();
+  });
+
   it("writing or deleting through someone else's habit id fails safely", async () => {
     expect(await upsertCheckin(dave.id, { habit_id: habit.id, day: DAY, completed: true })).toBe("unknown-habit");
     expect(await listCheckins(dave.id)).toHaveLength(0);

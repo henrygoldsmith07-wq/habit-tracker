@@ -4,27 +4,6 @@ import { json, requireUser } from "@/lib/auth-server";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/**
- * Coerces an optional non-negative quantity, or returns null when absent or
- * invalid. A malformed value is treated as "not supplied" rather than a hard
- * error: the note/value is display-only metadata, and refusing the whole
- * check-in over it would lose the completion itself.
- */
-function optionalValue(raw: unknown): number | null {
-  if (raw === undefined || raw === null || raw === "") return null;
-  const n = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return n;
-}
-
-/** Trims an optional note to the schema's 1–500 range, else null. */
-function optionalNote(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (trimmed.length < 1 || trimmed.length > 500) return null;
-  return trimmed;
-}
-
 /** Idempotent upsert — the replay target for offline queue writes. */
 export async function PUT(req: NextRequest) {
   const { user, denial } = await requireUser(req);
@@ -37,13 +16,31 @@ export async function PUT(req: NextRequest) {
   if (!DAY.test(day)) return json({ error: "day must be YYYY-MM-DD" }, 400);
   if (typeof body.completed !== "boolean") return json({ error: "completed boolean" }, 400);
 
-  const result: UpsertResult = await upsertCheckin(user.id, {
+  // Metadata is managed by PRESENCE, not value: an absent key leaves whatever
+  // is stored (so a plain ✓ never wipes a note); a present key is set
+  // authoritatively, and an explicit null clears it. Validate strictly, so a
+  // malformed value can neither crash nor silently clear a real note.
+  const upsertInput: { habit_id: string; day: string; completed: boolean; value?: number | null; note?: string | null } = {
     habit_id: habitId,
     day,
     completed: body.completed,
-    value: optionalValue(body.value),
-    note: optionalNote(body.note),
-  });
+  };
+  if ("value" in body) {
+    const raw = body.value;
+    if (raw !== null && (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0)) {
+      return json({ error: "value must be a non-negative number or null" }, 400);
+    }
+    upsertInput.value = raw === null ? null : (raw as number);
+  }
+  if ("note" in body) {
+    const raw = body.note;
+    if (raw !== null && (typeof raw !== "string" || raw.trim().length < 1 || raw.trim().length > 500)) {
+      return json({ error: "note must be 1-500 characters or null" }, 400);
+    }
+    upsertInput.note = raw === null ? null : (raw as string).trim();
+  }
+
+  const result: UpsertResult = await upsertCheckin(user.id, upsertInput);
   if (result === "unknown-habit") return json({ error: "Habit not found" }, 404);
   return NextResponse.json({ ok: true });
 }
