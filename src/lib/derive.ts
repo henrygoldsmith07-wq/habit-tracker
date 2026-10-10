@@ -14,6 +14,7 @@
  */
 
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
+import { amountStats, type AmountStats } from "./amounts";
 import { localDayOf, type WeekStart } from "./date";
 import { habitInsights, readHabit, type HabitReading, type Insight } from "./insights";
 import type { PauseInterval } from "./pauses";
@@ -49,6 +50,11 @@ export interface HabitView {
   weekTargets: number[];
   /** Derived temporary minimum; targetPerWeek remains the long-term target. */
   adaptive: AdaptivePlan;
+  /**
+   * Quantity ("how much") read from any amounts logged against this habit.
+   * Display-only and never scored; empty for a habit with no amounts.
+   */
+  amounts: AmountStats;
   /** Derived continuity record; never changes the long-term target. */
   resilience: ResilienceProfile;
   /** Evidence-backed observations, each carrying the numbers behind it. */
@@ -62,6 +68,12 @@ export interface DeriveInput {
   checkins: ReadonlyMap<string, Set<string>>;
   targetRows: Readonly<Record<string, TargetVersion[]>>;
   pauseRows: Readonly<Record<string, PauseInterval[]>>;
+  /**
+   * Optional quantities per habit id (days with a logged amount). Absent for
+   * callers that only care about completion; the amount read simply comes back
+   * empty rather than failing.
+   */
+  amounts?: Readonly<Record<string, readonly { day: string; value: number }[]>>;
   /** The person's local day, from the client. Never the server's. */
   today: string;
   weekStart: WeekStart;
@@ -75,7 +87,7 @@ export interface DeriveInput {
  * inconsistency this data model exists to prevent.
  */
 export function deriveViews(input: DeriveInput): HabitView[] {
-  const { habits, checkins, targetRows, pauseRows, today, weekStart } = input;
+  const { habits, checkins, targetRows, pauseRows, amounts, today, weekStart } = input;
   return habits.map((habit) => {
     const completedDays = checkins.get(habit.id) ?? new Set<string>();
     const done = [...completedDays];
@@ -113,6 +125,9 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       // actually applied then.
       weekTargets: weeks.map((week) => targetForWeek(schedule, week.weekStart)),
       adaptive: adaptivePlan(schedule, done, today, habit.created_at, { pauses, weekStart }),
+      // Quantity, kept beside the plan it never influences. A habit with no
+      // amounts logged gets an empty read.
+      amounts: amountStats(amounts?.[habit.id] ?? []),
       resilience: resilienceProfile(schedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
       // Deterministic, evidence-backed observations. No AI, no inference of
       // why — only what the stored check-ins actually show.

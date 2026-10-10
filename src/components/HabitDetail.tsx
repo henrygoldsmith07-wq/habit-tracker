@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import type { CheckinMeta, HabitView } from "@/lib/data";
 import { HabitTimeline } from "./HabitTimeline";
 import { CheckinNoteEditor } from "./CheckinNoteEditor";
+import { amountTrendSentence, formatAmount } from "@/lib/amounts";
 import type { WeekStart } from "@/lib/date";
 
 /**
@@ -97,6 +98,28 @@ export function HabitDetail({
               </dl>
             )}
           </section>
+
+          {/* Amounts — only for habits that actually logged a quantity. */}
+          {view.amounts.count > 0 ? (
+            <section aria-labelledby={`${panelId}-amounts`}>
+              <h3 id={`${panelId}-amounts`} className="text-xs font-medium uppercase tracking-wide text-ink3">
+                Amounts
+              </h3>
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+                <Stat label="Times logged" value={`${view.amounts.count}`} />
+                <Stat label="Typical" value={view.amounts.typical == null ? "—" : formatAmount(view.amounts.typical)} />
+                <Stat label="Best" value={view.amounts.best == null ? "—" : formatAmount(view.amounts.best)} />
+                <Stat label="Total" value={view.amounts.total == null ? "—" : formatAmount(view.amounts.total)} />
+              </dl>
+              {amountTrendSentence(view.amounts) ? (
+                <p className="mt-2 text-sm text-ink2">{amountTrendSentence(view.amounts)}</p>
+              ) : (
+                <p className="mt-2 text-xs text-ink3">
+                  A few more logged amounts and this will show whether they are trending up, down, or holding steady.
+                </p>
+              )}
+            </section>
+          ) : null}
 
           {/* Tier 3 — what can be learned. */}
           <section aria-labelledby={`${panelId}-learn`}>

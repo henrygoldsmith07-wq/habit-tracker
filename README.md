@@ -156,6 +156,13 @@ pace, and whether your weeks vary. Each states the numbers behind it, and below
 four observed weeks it returns **nothing** rather than a sentence about two data
 points. See "What it refuses to say" in its header for the rules.
 
+A check-in can also carry an optional quantity — miles run, pages read — and a
+short note. Both are display-only and never scored: no streak, floor, target,
+resilience, or insight reads them. `src/lib/amounts.ts` turns the logged
+quantities into a plain readout (times logged, typical, best, total) and, once
+there are enough of them, a neutral rising/steady/falling comparison of recent
+versus earlier amounts — description, never judgement.
+
 ## Deleting data
 
 - **Delete a habit** removes its check-ins via cascade, immediately.

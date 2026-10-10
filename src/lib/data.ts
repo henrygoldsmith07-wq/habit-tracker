@@ -657,11 +657,19 @@ export function useHabitData() {
     [refresh],
   );
 
-  const views: HabitView[] = useMemo(
-    () =>
-      deriveViews({ habits: habits ?? [], checkins, targetRows, pauseRows, today, weekStart }),
-    [habits, checkins, targetRows, pauseRows, today, weekStart],
-  );
+  const views: HabitView[] = useMemo(() => {
+    // Amounts live on the check-in rows (their `value`), not in the completed-day
+    // set, so they are gathered from `checkinRows` here and handed to the
+    // derivation. Built inside the memo so an optimistic amount written offline
+    // shows up without a refresh.
+    const amountsByHabit: Record<string, { day: string; value: number }[]> = {};
+    for (const row of checkinRows) {
+      if (row.completed && row.value != null && Number.isFinite(row.value)) {
+        (amountsByHabit[row.habit_id] ??= []).push({ day: row.day, value: Number(row.value) });
+      }
+    }
+    return deriveViews({ habits: habits ?? [], checkins, targetRows, pauseRows, amounts: amountsByHabit, today, weekStart });
+  }, [habits, checkins, checkinRows, targetRows, pauseRows, today, weekStart]);
 
   const changeWeekStart = useCallback(async (next: WeekStart) => {
     const previous = weekStart;
