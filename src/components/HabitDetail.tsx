@@ -1,7 +1,10 @@
 "use client";
 
 import { useId, useState } from "react";
-import type { HabitView } from "@/lib/data";
+import type { CheckinMeta, HabitView } from "@/lib/data";
+import { HabitTimeline } from "./HabitTimeline";
+import { CheckinNoteEditor } from "./CheckinNoteEditor";
+import type { WeekStart } from "@/lib/date";
 
 /**
  * Everything the app knows about one habit, in three plain tiers.
@@ -15,7 +18,24 @@ import type { HabitView } from "@/lib/data";
  * habit; this is for someone who has already checked in and wants to understand
  * their habit rather than log it.
  */
-export function HabitDetail({ view }: { view: HabitView }) {
+export function HabitDetail({
+  view,
+  today,
+  weekStart,
+  todayValue,
+  todayNote,
+  onSaveMeta,
+}: {
+  view: HabitView;
+  /** The app's rolling local day; the timeline greys days after it. */
+  today: string;
+  weekStart: WeekStart;
+  /** Today's stored amount/note for this habit, to prefill the editor. */
+  todayValue: number | null;
+  todayNote: string | null;
+  /** Logs today done with the given optional metadata. */
+  onSaveMeta: (meta: CheckinMeta) => void | Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const { reading, resilience, adaptive } = view;
@@ -34,6 +54,11 @@ export function HabitDetail({ view }: { view: HabitView }) {
 
       {open ? (
         <div id={panelId} className="mt-3 space-y-4 rounded-lg border border-line bg-bg p-4">
+          {/* The arc first: the honest long-term shape, before any single number. */}
+          <section aria-labelledby={`${panelId}-arc`}>
+            <HabitTimeline view={view} today={today} weekStart={weekStart} />
+          </section>
+
           {/* Tier 1 — now. */}
           <section aria-labelledby={`${panelId}-now`}>
             <h3 id={`${panelId}-now`} className="text-xs font-medium uppercase tracking-wide text-ink3">
@@ -46,6 +71,15 @@ export function HabitDetail({ view }: { view: HabitView }) {
                 ? "This is your usual pace."
                 : `Working at ${adaptive.floor} a week for now — the goal above is unchanged.`}
             </p>
+            <div className="mt-3">
+              <CheckinNoteEditor
+                habitName={view.name}
+                day={today}
+                value={todayValue}
+                note={todayNote}
+                onSave={onSaveMeta}
+              />
+            </div>
           </section>
 
           {/* Tier 2 — recent pattern. */}

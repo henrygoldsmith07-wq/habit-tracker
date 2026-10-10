@@ -25,7 +25,13 @@ export interface SyncError {
 
 /** The exact surface of the database this module needs — nothing more. */
 export interface SyncAdapter {
-  upsertCheckin(p: { habit_id: string; day: string; completed: boolean }): Promise<SyncError | null>;
+  upsertCheckin(p: {
+    habit_id: string;
+    day: string;
+    completed: boolean;
+    value?: number | null;
+    note?: string | null;
+  }): Promise<SyncError | null>;
   deleteCheckin(p: { habit_id: string; day: string }): Promise<SyncError | null>;
   /** Resolves to the server-assigned habit id once the row exists. */
   insertHabit(p: { name: string; target_per_week: number; colour: string; sort_order: number }): Promise<{ id: string } | SyncError>;
@@ -54,7 +60,13 @@ async function apply(
 ): Promise<{ error: SyncError | null; createdId?: string }> {
   switch (item.kind) {
     case "upsert_checkin": {
-      const p = item.payload as { habit_id: string; day: string; completed: boolean };
+      const p = item.payload as {
+        habit_id: string;
+        day: string;
+        completed: boolean;
+        value?: number | null;
+        note?: string | null;
+      };
       return { error: await adapter.upsertCheckin(p) };
     }
     case "delete_checkin": {

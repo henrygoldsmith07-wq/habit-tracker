@@ -54,6 +54,26 @@ describe("offline sync queue behaviour", () => {
     expect(readQueue(storage)).toEqual([]);
   });
 
+  it("carries value/note through an offline replay", async () => {
+    const storage = fakeStorage();
+    enqueue(
+      { kind: "upsert_checkin", payload: { habit_id: "h1", day: "2025-07-03", completed: true, value: 5, note: "morning run" } },
+      storage,
+    );
+    const seen: Array<{ value?: number | null; note?: string | null }> = [];
+    const adapter: SyncAdapter = {
+      ...okAdapter(),
+      upsertCheckin: (p) => {
+        seen.push({ value: p.value, note: p.note });
+        return Promise.resolve(null);
+      },
+    };
+    const run = await runSyncQueue(adapter, storage);
+    expect(run.applied).toHaveLength(1);
+    expect(seen).toEqual([{ value: 5, note: "morning run" }]);
+    expect(readQueue(storage)).toEqual([]);
+  });
+
   it("stops at the first retryable failure and preserves what came after", async () => {
     const storage = fakeStorage();
     enqueue({ kind: "upsert_checkin", payload: { habit_id: "h1", day: "2025-07-01", completed: true } }, storage);

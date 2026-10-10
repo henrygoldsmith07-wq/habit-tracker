@@ -58,6 +58,19 @@ export interface HabitInput {
   colour: string;
 }
 
+/**
+ * Optional metadata attached to a check-in when it is logged. Both fields are
+ * display-only: they never touch a streak, floor, target, resilience, or
+ * insight (there are tests that fail if that ever changes). A plain ✓ toggle
+ * passes none, and the optimistic row preserves any note already there.
+ */
+export interface CheckinMeta {
+  /** Optional quantity, e.g. miles run or pages read. Non-negative. */
+  value?: number | null;
+  /** Optional short note for the day. */
+  note?: string | null;
+}
+
 /** Persisted data changed on this tab: bump the heartbeat other tabs listen for. */
 function markChanged(): void {
   notifyDataChanged();
@@ -199,7 +212,17 @@ export function useHabitData() {
 
   const buildAdapter = (): SyncAdapter => ({
     async upsertCheckin(p) {
-      const r = await api("/api/checkins", { method: "PUT", body: JSON.stringify(p) });
+      const body: Record<string, unknown> = {
+        habit_id: p.habit_id,
+        day: p.day,
+        completed: p.completed,
+      };
+      // Forward optional metadata when the queued write carried it (a note or
+      // quantity logged while offline). Omitted for a plain completion so a
+      // replayed ✓ never rewrites a note the person had.
+      if (p.value !== undefined) body.value = p.value;
+      if (p.note !== undefined) body.note = p.note;
+      const r = await api("/api/checkins", { method: "PUT", body: JSON.stringify(body) });
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
     },
     async deleteCheckin(p) {
@@ -341,7 +364,7 @@ export function useHabitData() {
   const pendingToggles = useRef(new Map<string, Promise<void>>());
 
   const toggle = useCallback(
-    async (habitId: string, day: string, completed: boolean) => {
+    async (habitId: string, day: string, completed: boolean, meta?: CheckinMeta) => {
       // Optimistic UI
       setCheckins((current) => {
         const next = new Map(current);
@@ -352,14 +375,34 @@ export function useHabitData() {
         return next;
       });
       setCheckinRows((current) => {
+        const previous = current.find((row) => row.habit_id === habitId && row.day === day);
         const without = current.filter((row) => !(row.habit_id === habitId && row.day === day));
         if (!completed) return without;
-        return [...without, { id: `${habitId}:${day}`, habit_id: habitId, day, completed: true, created_at: new Date().toISOString() }];
+        // A plain ✓ (no meta) preserves any note already shown; an explicit
+        // meta set replaces it. Either way the row stays consistent with what
+        // the server will hold, since the server merges value/note the same way.
+        return [
+          ...without,
+          {
+            id: `${habitId}:${day}`,
+            habit_id: habitId,
+            day,
+            completed: true,
+            value: meta ? (meta.value ?? null) : (previous?.value ?? null),
+            note: meta ? (meta.note ?? null) : (previous?.note ?? null),
+            created_at: previous?.created_at ?? new Date().toISOString(),
+          },
+        ];
       });
+
+      // value/note ride along on a completion only; an un-check forgets them.
+      const withMeta =
+        completed && meta ? { value: meta.value ?? null, note: meta.note ?? null } : {};
+      const payload = { habit_id: habitId, day, completed, ...withMeta };
 
       // If offline, queue and exit with clear signal.
       if (!isOnline()) {
-        enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload: { habit_id: habitId, day, completed } });
+        enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload });
         markChanged();
         setQueueSize(readQueue().length);
         setNotice("Offline — change queued and will sync when reconnected.");
@@ -371,12 +414,15 @@ export function useHabitData() {
       const previous = pendingToggles.current.get(key) ?? Promise.resolve();
       const task = previous.catch(() => {}).then(async () => {
         const res = completed
-          ? await api("/api/checkins", { method: "PUT", body: JSON.stringify({ habit_id: habitId, day, completed: true }) })
+          ? await api("/api/checkins", {
+              method: "PUT",
+              body: JSON.stringify({ habit_id: habitId, day, completed: true, ...withMeta }),
+            })
           : await api(`/api/checkins?habit_id=${encodeURIComponent(habitId)}&day=${encodeURIComponent(day)}`, { method: "DELETE" });
         if (!res.ok) {
           const retryable = res.status === 0 || !isPermanentHttpError(res.status);
           if (retryable) {
-            enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload: { habit_id: habitId, day, completed } });
+            enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload });
             setQueueSize(readQueue().length);
           }
           setError(res.message);

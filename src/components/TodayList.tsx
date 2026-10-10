@@ -1,6 +1,7 @@
 "use client";
 
-import type { HabitView } from "@/lib/data";
+import type { CheckinMeta, HabitView } from "@/lib/data";
+import type { DbCheckin } from "@/lib/types";
 import { DayStrip } from "./DayStrip";
 import { AdaptiveSummary } from "./AdaptiveSummary";
 import { EveningNudgeLine } from "./EveningNudge";
@@ -15,10 +16,12 @@ interface TodayListProps {
   today: string;
   /** Which weekday the week starts on, so the day strip buckets consistently. */
   weekStart: WeekStart;
-  toggle: (habitId: string, day: string, completed: boolean) => Promise<void>;
+  toggle: (habitId: string, day: string, completed: boolean, meta?: CheckinMeta) => Promise<void>;
+  /** Raw check-in rows, so each habit's note/amount for today can be shown. */
+  checkinRows: readonly DbCheckin[];
 }
 
-export function TodayList({ views, today, weekStart, toggle }: TodayListProps) {
+export function TodayList({ views, today, weekStart, toggle, checkinRows }: TodayListProps) {
   if (views.length === 0) {
     return (
       <p className="rounded-xl border border-line bg-surface p-6 text-ink2">
@@ -37,6 +40,9 @@ export function TodayList({ views, today, weekStart, toggle }: TodayListProps) {
           const adapting = view.adaptive.state !== "steady";
           const metTarget = view.adaptive.remainingToTarget === 0;
           const pct = Math.min(100, Math.round((view.weekCount / view.targetPerWeek) * 100));
+          const todayRow = checkinRows.find((row) => row.habit_id === view.id && row.day === today);
+          const todayValue = todayRow?.value ?? null;
+          const todayNote = todayRow?.note ?? null;
           return (
             <li key={view.id} className="flex items-center gap-4 rounded-xl border border-line bg-surface p-4">
               <button
@@ -87,7 +93,14 @@ export function TodayList({ views, today, weekStart, toggle }: TodayListProps) {
                 {/* Backfill any earlier day of this week — the ✓ above only ever
                     logs today, and forgetting a Tuesday should be recoverable. */}
                 <DayStrip view={view} today={today} weekStart={weekStart} toggle={toggle} />
-                <HabitDetail view={view} />
+                <HabitDetail
+                  view={view}
+                  today={today}
+                  weekStart={weekStart}
+                  todayValue={todayValue}
+                  todayNote={todayNote}
+                  onSaveMeta={(meta) => toggle(view.id, today, true, meta)}
+                />
               </div>
             </li>
           );

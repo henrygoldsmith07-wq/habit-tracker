@@ -122,7 +122,7 @@ export default function Home() {
         ) : null}
         {!data.loading ? (
           <>
-            {tab === "today" ? <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} /> : null}
+            {tab === "today" ? <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} /> : null}
             {tab === "history" ? <HistoryTable views={data.views} /> : null}
             {tab === "manage" ? (
               <div className="space-y-6">
