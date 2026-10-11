@@ -21,6 +21,7 @@
  * migrate() for PGlite and by a Supabase migration for the real server.
  */
 import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { localDayOf } from "./date";
 import type { PauseInterval } from "./pauses";
@@ -203,6 +204,14 @@ async function openPostgres(url: string): Promise<Driver> {
 async function openPglite(): Promise<Driver> {
   const { PGlite } = await import("@electric-sql/pglite");
   const target = pglitePath();
+  if (target !== "memory://") {
+    // PGlite's NodeFS adapter creates exactly one directory level, so a nested
+    // data path whose parent does not exist yet (`.next-e2e/pgdata` on a fresh
+    // checkout, for instance) fails with ENOENT — which surfaces as every
+    // authenticated request returning "cannot reach the database". Creating the
+    // tree here makes the file-backed fallback work wherever it is pointed.
+    await mkdir(path.dirname(path.resolve(target)), { recursive: true });
+  }
   const db = target === "memory://" ? new PGlite() : new PGlite(target);
   await db.exec(SCHEMA);
   return {
