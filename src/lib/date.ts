@@ -92,6 +92,29 @@ export type WeekStart = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export const DEFAULT_WEEK_START: WeekStart = 0;
 
+/** Weekday names, indexed by JS day number (0 = Sunday). */
+export const WEEKDAY_NAMES: readonly string[] = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+/**
+ * One-letter weekday marks for compact day cells. Sun/Sat and Tue/Thu share a
+ * letter, which is fine in a seven-day strip and why nothing may rely on the
+ * letter alone to identify a day — the label always carries the full name.
+ */
+export const WEEKDAY_INITIALS: readonly string[] = WEEKDAY_NAMES.map((name) => name.slice(0, 1));
+
+/** The weekday number of a calendar label, independent of any timezone. */
+export function weekdayOf(iso: string): number {
+  return new Date(utcAnchor(iso)).getUTCDay();
+}
+
 export const WEEK_START_LABELS: Record<WeekStart, string> = {
   0: "Sunday",
   1: "Monday",
@@ -136,6 +159,19 @@ export function lastNDays(count: number, endISO: string): string[] {
     days.push(addDays(endISO, -offset));
   }
   return days;
+}
+
+/**
+ * The days of the week containing `iso` that can still be logged: every day up
+ * to and including `iso`, in week order.
+ *
+ * Future days are deliberately excluded, because a week cannot be filled
+ * forward — so a "log detail for" picker never offers a day that has not
+ * happened. `iso` itself is always included, so the result is never empty.
+ */
+export function loggableDaysOfWeek(iso: string, weekStart: WeekStart = DEFAULT_WEEK_START): string[] {
+  const start = startOfWeek(iso, weekStart);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((day) => day <= iso);
 }
 
 /**

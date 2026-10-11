@@ -13,19 +13,8 @@
  * ringed so the strip answers "which day is now?" without a legend.
  */
 
-import { addDays, startOfWeek, type WeekStart } from "@/lib/date";
+import { addDays, startOfWeek, WEEKDAY_INITIALS, WEEKDAY_NAMES, weekdayOf, type WeekStart } from "@/lib/date";
 import type { HabitView } from "@/lib/data";
-
-const WEEKDAY_INITIALS = ["S", "M", "T", "W", "T", "F", "S"];
-const WEEKDAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
 
 interface DayStripProps {
   view: HabitView;
@@ -45,7 +34,7 @@ export function DayStrip({ view, today, weekStart, toggle }: DayStripProps) {
         const done = view.completedDays.has(day);
         const isFuture = day > today;
         const isToday = day === today;
-        const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+        const weekday = weekdayOf(day);
         const label = `${done ? "Unmark" : "Mark"} ${WEEKDAY_NAMES[weekday]} ${day} for ${view.name}`;
         return (
           <button

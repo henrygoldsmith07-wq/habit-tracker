@@ -17,6 +17,12 @@ export type ThemePreference = "light" | "dark" | "system";
 
 export const THEME_STORAGE_KEY = "habit-theme";
 
+/**
+ * Fired whenever the preference changes, so anything that renders it can
+ * re-read it without mounting a mirror-effect of its own.
+ */
+export const THEME_CHANGE_EVENT = "habit-theme-change";
+
 export function readThemePreference(): ThemePreference {
   try {
     const value = globalThis.localStorage?.getItem(THEME_STORAGE_KEY);
@@ -58,6 +64,13 @@ export function setTheme(preference: ThemePreference): void {
     // still happens below.
   }
   applyTheme(preference);
+  // Announce the change in this tab too — `storage` events only fire in other
+  // windows, and the UI that renders the preference needs to see it now.
+  try {
+    globalThis.dispatchEvent?.(new Event(THEME_CHANGE_EVENT));
+  } catch {
+    // Nothing to tell in a non-DOM environment; applying already happened.
+  }
 }
 
 /**

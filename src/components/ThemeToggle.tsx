@@ -8,11 +8,11 @@
  * Applies immediately and persists via ./theme.
  */
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import {
-  applyTheme,
   readThemePreference,
   setTheme,
+  THEME_CHANGE_EVENT,
   type ThemePreference,
 } from "@/lib/theme";
 
@@ -30,20 +30,37 @@ const NEXT_LABEL: Record<ThemePreference, string> = {
   dark: "Dark theme — follow the system",
 };
 
-export function ThemeToggle() {
-  const [preference, setPreference] = useState<ThemePreference>("system");
+const getSnapshot = (): ThemePreference => readThemePreference();
 
-  // Read the stored preference after mount so the server-rendered markup and
-  // the first client render agree (the inline bootstrap already did the visual
-  // flip; this only syncs which icon is showing).
-  useEffect(() => {
-    setPreference(readThemePreference());
-  }, []);
+/** The server can only assume the OS default; the inline bootstrap paints the real one. */
+const getServerSnapshot = (): ThemePreference => "system";
+
+/**
+ * Keeps the glyph honest without an effect. Three things can change the stored
+ * preference behind React's back: this tab saving it, another tab saving it, and
+ * the OS flipping between light and dark — so all three wake the snapshot.
+ */
+function subscribe(onStoreChange: () => void): () => void {
+  const dark = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+  dark?.addEventListener("change", onStoreChange);
+  globalThis.addEventListener?.(THEME_CHANGE_EVENT, onStoreChange);
+  globalThis.addEventListener?.("storage", onStoreChange);
+  return () => {
+    dark?.removeEventListener("change", onStoreChange);
+    globalThis.removeEventListener?.(THEME_CHANGE_EVENT, onStoreChange);
+    globalThis.removeEventListener?.("storage", onStoreChange);
+  };
+}
+
+export function ThemeToggle() {
+  // The preference is external state — read it from storage rather than copying
+  // it into React state inside an effect, which would render twice and desync.
+  // `setTheme` announces itself, so the snapshot refreshes on its own.
+  const preference = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const cycle = () => {
     const next = ORDER[(ORDER.indexOf(preference) + 1) % ORDER.length]!;
     setTheme(next);
-    setPreference(next);
   };
 
   return (

@@ -40,12 +40,6 @@ export function TodayList({ views, today, weekStart, toggle, checkinRows }: Toda
           const adapting = view.adaptive.state !== "steady";
           const metTarget = view.adaptive.remainingToTarget === 0;
           const pct = Math.min(100, Math.round((view.weekCount / view.targetPerWeek) * 100));
-          const todayRow = checkinRows.find((row) => row.habit_id === view.id && row.day === today);
-          const todayValue = todayRow?.value ?? null;
-          const todayNote = todayRow?.note ?? null;
-          // Every completed check-in row for this habit, so the detail panel can
-          // read back the notes/amounts the person recorded — not just today's.
-          const habitCheckins = checkinRows.filter((row) => row.habit_id === view.id);
           return (
             <li key={view.id} className="flex items-center gap-4 rounded-xl border border-line bg-surface p-4">
               <button
@@ -100,10 +94,8 @@ export function TodayList({ views, today, weekStart, toggle, checkinRows }: Toda
                   view={view}
                   today={today}
                   weekStart={weekStart}
-                  todayValue={todayValue}
-                  todayNote={todayNote}
-                  checkins={habitCheckins}
-                  onSaveMeta={(meta) => toggle(view.id, today, true, meta)}
+                  checkinRows={checkinRows}
+                  onSaveMetaFor={(day, meta) => toggle(view.id, day, true, meta)}
                 />
               </div>
             </li>

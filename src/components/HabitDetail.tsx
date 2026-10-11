@@ -6,7 +6,7 @@ import type { DbCheckin } from "@/lib/types";
 import { HabitTimeline } from "./HabitTimeline";
 import { CheckinNoteEditor } from "./CheckinNoteEditor";
 import { amountTrendSentence, formatAmount } from "@/lib/amounts";
-import { addDays, type WeekStart } from "@/lib/date";
+import { addDays, loggableDaysOfWeek, WEEKDAY_NAMES, weekdayOf, type WeekStart } from "@/lib/date";
 
 /**
  * Everything the app knows about one habit, in three plain tiers.
@@ -24,30 +24,36 @@ export function HabitDetail({
   view,
   today,
   weekStart,
-  todayValue,
-  todayNote,
-  checkins,
-  onSaveMeta,
+  checkinRows,
+  onSaveMetaFor,
 }: {
   view: HabitView;
   /** The app's rolling local day; the timeline greys days after it. */
   today: string;
   weekStart: WeekStart;
-  /** Today's stored amount/note for this habit, to prefill the editor. */
-  todayValue: number | null;
-  todayNote: string | null;
   /**
-   * This habit's completed check-in rows, newest first is not assumed — the
-   * log sorts them. They carry the optional amount/note that the timeline dots
-   * cannot, so the reading layer can show what was actually recorded.
+   * This habit's completed check-in rows. They carry the optional amount/note
+   * that the timeline dots cannot, so the reading layer can show what was
+   * actually recorded, and the picker can prefill the day being edited.
    */
-  checkins: readonly DbCheckin[];
-  /** Logs today done with the given optional metadata. */
-  onSaveMeta: (meta: CheckinMeta) => void | Promise<void>;
+  checkinRows: readonly DbCheckin[];
+  /** Marks the given day done with the given optional metadata. */
+  onSaveMetaFor: (day: string, meta: CheckinMeta) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [selectedDay, setSelectedDay] = useState(today);
   const panelId = useId();
   const { reading, resilience, adaptive } = view;
+
+  // Only the days of this week that have happened can be explained after the
+  // fact; a week cannot be filled forward. If the week has rolled over since a
+  // day was picked, fall back to today rather than editing an invisible day.
+  const pickableDays = loggableDaysOfWeek(today, weekStart);
+  const day = pickableDays.includes(selectedDay) ? selectedDay : today;
+  const habitRows = checkinRows.filter((row) => row.habit_id === view.id);
+  const selectedRow = habitRows.find((row) => row.day === day);
+  const selectedValue = selectedRow?.value ?? null;
+  const selectedNote = selectedRow?.note ?? null;
 
   return (
     <div className="mt-2">
@@ -80,13 +86,54 @@ export function HabitDetail({
                 ? "This is your usual pace."
                 : `Working at ${adaptive.floor} a week for now — the goal above is unchanged.`}
             </p>
-            <div className="mt-3">
+            <div className="mt-3 space-y-2">
+              {/* Which day the note belongs to. Forgetting a Tuesday and only
+                  remembering on Thursday should still be recordable. */}
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label={`Pick a day to log detail for ${view.name}`}
+              >
+                {pickableDays.map((candidate) => {
+                  const selected = candidate === day;
+                  const weekday = weekdayOf(candidate);
+                  const hasMeta = habitRows.some(
+                    (row) =>
+                      row.day === candidate &&
+                      (row.value != null || row.note != null),
+                  );
+                  const name = WEEKDAY_NAMES[weekday] ?? candidate;
+                  return (
+                    <button
+                      key={candidate}
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={`Log detail for ${name} ${candidate}${candidate === today ? " (today)" : ""}`}
+                      title={`${name}${candidate === today ? " — today" : ""}${hasMeta ? " — has a note" : ""}`}
+                      onClick={() => setSelectedDay(candidate)}
+                      className={`h-7 rounded-md border px-1.5 text-[0.65rem] font-medium transition-colors ${
+                        selected
+                          ? "border-success bg-success text-onaccent"
+                          : candidate === today
+                            ? "border-success bg-bg text-success hover:bg-successsoft"
+                            : "border-line bg-bg text-ink3 hover:border-success"
+                      }`}
+                    >
+                      {name.slice(0, 3)}
+                    </button>
+                  );
+                })}
+              </div>
+              {/* Remounted when the day changes, so the fields reseed from that
+                  day's stored values instead of keeping the previous day's. */}
               <CheckinNoteEditor
+                key={`${view.id}:${day}`}
                 habitName={view.name}
-                day={today}
-                value={todayValue}
-                note={todayNote}
-                onSave={onSaveMeta}
+                day={day}
+                today={today}
+                value={selectedValue}
+                note={selectedNote}
+                onSave={(meta) => onSaveMetaFor(day, meta)}
               />
             </div>
           </section>
@@ -135,7 +182,7 @@ export function HabitDetail({
               amount exist on the way in and are unreachable on the way out.
               Shown for any habit that has a note or amount on a completed day,
               even if that is only today's, so the loop is visibly closed. */}
-          <RecentCheckins checkins={checkins} today={today} idPrefix={panelId} />
+          <RecentCheckins checkins={habitRows} today={today} idPrefix={panelId} />
 
           {/* Tier 3 — what can be learned. */}
           <section aria-labelledby={`${panelId}-learn`}>
@@ -194,21 +241,21 @@ function typicalWeek(view: HabitView): string {
   return String(median);
 }
 
-const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
 /** The weekday this habit lands on most, or a dash when no day leads. */
 function commonestDay(view: HabitView): string {
   const counts = Array.from({ length: 7 }, () => 0);
   for (const day of view.completedDays) {
-    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+    const weekday = weekdayOf(day);
     counts[weekday] = (counts[weekday] ?? 0) + 1;
   }
   const peak = counts.indexOf(Math.max(...counts));
-  return counts[peak]! > 0 ? DAY_NAMES[peak]! : "—";
+  return counts[peak]! > 0 ? (WEEKDAY_NAMES[peak] ?? "—") : "—";
 }
 
 /** How many annotated check-ins the log shows before it stops listing. */
 const CHECKIN_LOG_LIMIT = 8;
+
+const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
  * The optional amount and note a person attached to a check-in, read back in
@@ -251,7 +298,7 @@ function RecentCheckins({ checkins, today, idPrefix }: { checkins: readonly DbCh
                 {hasAmount ? (
                   <span className="mr-1.5 font-medium text-ink tabular-nums">{formatAmount(Number(row.value))}</span>
                 ) : null}
-                {note ? <span>{note}</span> : hasAmount ? null : null}
+                {note ? <span>{note}</span> : null}
               </span>
             </li>
           );
@@ -276,7 +323,5 @@ function dayLabel(day: string, today: string): string {
   if (day === today) return "Today";
   if (day === addDays(today, -1)) return "Yesterday";
   const [, month, date] = day.split("-").map(Number);
-  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
-  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `${DAY_NAMES[weekday]!.slice(0, 3)} ${names[(month ?? 1) - 1]} ${date}`;
+  return `${(WEEKDAY_NAMES[weekdayOf(day)] ?? day).slice(0, 3)} ${MONTH_ABBR[(month ?? 1) - 1]} ${date}`;
 }

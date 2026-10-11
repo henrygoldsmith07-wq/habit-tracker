@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { addDays, lastNDays, msUntilNextLocalMidnight, startOfWeekISO, toISODate, todayISO, isValidISODate } from "../src/lib/date";
+import {
+  addDays,
+  lastNDays,
+  loggableDaysOfWeek,
+  msUntilNextLocalMidnight,
+  startOfWeek,
+  startOfWeekISO,
+  toISODate,
+  todayISO,
+  weekdayOf,
+  isValidISODate,
+} from "../src/lib/date";
 
 describe("date helpers", () => {
   it("formats a date in the local calendar", () => {
@@ -30,6 +41,67 @@ describe("date helpers", () => {
     expect(days).toHaveLength(7);
     expect(days[0]).toBe("2025-06-28");
     expect(days.at(-1)).toBe("2025-07-04");
+  });
+
+  it("reads the weekday without consulting the host timezone", () => {
+    expect(weekdayOf("2025-07-06")).toBe(0); // Sunday
+    expect(weekdayOf("2025-07-09")).toBe(3); // Wednesday
+    expect(weekdayOf("2025-07-12")).toBe(6); // Saturday
+  });
+});
+
+describe("loggable days of a week", () => {
+  // A day-picker for backfilling a note/amount after the fact. Future days must
+  // never be offered: a week cannot be filled forward.
+
+  it("offers every day from the week start up to and including today", () => {
+    // 2025-07-09 is a Wednesday; Sunday-start week runs 07-06 .. 07-09.
+    expect(loggableDaysOfWeek("2025-07-09", 0)).toEqual([
+      "2025-07-06",
+      "2025-07-07",
+      "2025-07-08",
+      "2025-07-09",
+    ]);
+  });
+
+  it("is just today when today is the first day of the week", () => {
+    expect(loggableDaysOfWeek("2025-07-06", 0)).toEqual(["2025-07-06"]);
+  });
+
+  it("is the whole week when today is the last day of the week", () => {
+    const days = loggableDaysOfWeek("2025-07-12", 0);
+    expect(days).toHaveLength(7);
+    expect(days[0]).toBe("2025-07-06");
+    expect(days.at(-1)).toBe("2025-07-12");
+  });
+
+  it("respects a mid-week start day", () => {
+    // Monday start on the same Wednesday yields Mon, Tue, Wed.
+    expect(loggableDaysOfWeek("2025-07-09", 1)).toEqual(["2025-07-07", "2025-07-08", "2025-07-09"]);
+  });
+
+  it("crosses month and year boundaries correctly", () => {
+    // 2025-01-01 is a Wednesday; its Sunday-start week begins in 2024.
+    expect(loggableDaysOfWeek("2025-01-01", 0)).toEqual([
+      "2024-12-29",
+      "2024-12-30",
+      "2024-12-31",
+      "2025-01-01",
+    ]);
+  });
+
+  it("never offers a future day, whatever the day or week start", () => {
+    for (const iso of ["2025-07-06", "2025-07-09", "2025-12-31", "2024-02-28"]) {
+      for (const weekStart of [0, 1, 2, 3, 4, 5, 6] as const) {
+        const days = loggableDaysOfWeek(iso, weekStart);
+        expect(days.length).toBeGreaterThan(0);
+        expect(days.at(-1)).toBe(iso);
+        expect(days[0]).toBe(startOfWeek(iso, weekStart));
+        for (const day of days) expect(day <= iso).toBe(true);
+        // Strictly ascending, so the picker's order is week order.
+        for (let i = 1; i < days.length; i += 1) expect(days[i]! > days[i - 1]!).toBe(true);
+      }
+    }
   });
 });
 
