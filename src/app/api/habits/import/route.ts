@@ -31,6 +31,8 @@ export async function POST(req: NextRequest) {
     colour: string;
     sort_order: number;
     archived: boolean;
+    /** Optional: v1 bundles predate the column. Absent becomes "". */
+    why?: string;
     created_at: string;
     targets: Array<{ effectiveFrom: string; targetPerWeek: number }>;
     pauses: Array<{ startDay: string; endDay: string | null }>;
@@ -49,6 +51,9 @@ export async function POST(req: NextRequest) {
     if (typeof h.colour !== "string" || !HEX.test(h.colour)) return json({ error: "colour hex" }, 400);
     if (typeof h.sort_order !== "number" || !Number.isFinite(h.sort_order)) return json({ error: "sort_order number" }, 400);
     if (typeof h.archived !== "boolean") return json({ error: "archived boolean" }, 400);
+    if (h.why !== undefined && (typeof h.why !== "string" || h.why.trim().length > 200)) {
+      return json({ error: "why at most 200 characters" }, 400);
+    }
     if (typeof h.created_at !== "string" || Number.isNaN(Date.parse(h.created_at))) {
       return json({ error: "created_at ISO" }, 400);
     }
@@ -94,6 +99,7 @@ export async function POST(req: NextRequest) {
       colour: h.colour as string,
       sort_order: h.sort_order as number,
       archived: h.archived as boolean,
+      why: typeof h.why === "string" ? h.why.trim().slice(0, 200) : "",
       created_at: h.created_at as string,
       targets,
       pauses,

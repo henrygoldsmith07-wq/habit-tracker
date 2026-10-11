@@ -60,6 +60,15 @@ describe("database migrations", () => {
     }
   });
 
+  it("adds the reasoning column with an empty default for existing rows", async () => {
+    // 0004_habit_why.sql — confirmed by exercising the migration's own SQL
+    // against the habit inserted above, not by hardcoding the column here.
+    const result = await db.query("select why from habits where id = 'h1'") as {
+      rows: { why: string }[];
+    };
+    expect(result.rows[0]!.why).toBe("");
+  });
+
   it("gives a pre-existing habit its own target version", async () => {
     const { rows } = (await db.query(
       "select habit_id, effective_from, target_per_week from habit_targets",

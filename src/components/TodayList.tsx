@@ -90,6 +90,13 @@ export function TodayList({ views, today, weekStart, toggle, checkinRows }: Toda
                 {/* Backfill any earlier day of this week — the ✓ above only ever
                     logs today, and forgetting a Tuesday should be recoverable. */}
                 <DayStrip view={view} today={today} weekStart={weekStart} toggle={toggle} />
+                {/* The reason this habit exists, shown only when it is in
+                    trouble. A floor active or nothing logged yet is exactly the
+                    moment the number stops being enough, and the alternative to
+                    showing it here is showing it always — where it is clutter. */}
+                {view.why.trim().length > 0 && view.adaptive.state !== "steady" ? (
+                  <p className="mt-1 text-sm italic text-ink2">Why: {view.why.trim()}</p>
+                ) : null}
                 <HabitDetail
                   view={view}
                   today={today}

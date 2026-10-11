@@ -61,6 +61,8 @@ export interface SyncAdapter {
     target_per_week: number;
     colour: string;
     effective_day?: string;
+    /** The person's own reason, preserved across a restore. */
+    why?: string;
   }): Promise<SyncError | null>;
   archiveHabit(p: { id: string; archived: boolean; effective_day?: string }): Promise<SyncError | null>;
   deleteHabit(p: { id: string }): Promise<SyncError | null>;
@@ -118,6 +120,7 @@ async function apply(
         target_per_week: number;
         colour: string;
         effective_day: string;
+        why: string;
       };
       return { error: await adapter.updateHabit(p) };
     }

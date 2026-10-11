@@ -124,6 +124,9 @@ function sanitizeHabit(h: DbHabitExport): DbHabitExport {
     colour: isHexColor(h.colour) ? h.colour : "#6366f1",
     sort_order: Number.isFinite(h.sort_order) ? h.sort_order : 0,
     archived: Boolean(h.archived),
+    // The reason travels too. An older bundle without one becomes an empty
+    // reason rather than a dropped field, so re-importing is lossless either way.
+    why: typeof h.why === "string" ? h.why.trim().slice(0, 200) : "",
     created_at: isISODate(h.created_at) ? h.created_at : new Date().toISOString(),
     // Target history travels with the habit: a backup that kept only today's
     // target would silently re-score every week the person ever lived through.
@@ -165,6 +168,9 @@ function validateHabit(h: unknown): string | null {
   if (typeof o.colour !== "string" || !isHexColor(o.colour)) return "colour hex";
   if (typeof o.sort_order !== "number" || !Number.isFinite(o.sort_order)) return "sort_order number";
   if (typeof o.archived !== "boolean") return "archived boolean";
+  // Optional and string-or-absent: an older bundle that never had the field
+  // must still import, and a capped one must never trip a check constraint.
+  if (o.why !== undefined && (typeof o.why !== "string" || o.why.trim().length > 200)) return "why at most 200 chars";
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
   // user_id optional on import: will be reassigned to importing user
   if (o.user_id !== undefined && typeof o.user_id !== "string") return "user_id string";

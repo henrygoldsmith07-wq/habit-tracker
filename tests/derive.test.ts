@@ -22,7 +22,6 @@ function habit(overrides: Partial<DbHabit> = {}): DbHabit {
     ...overrides,
   };
 }
-
 function derive(overrides: Partial<DeriveInput> = {}) {
   return deriveViews({
     habits: [habit()],
@@ -68,8 +67,21 @@ describe("derived views", () => {
     expect(older!.weekTargets).toHaveLength(older!.weeks.length);
   });
 
-  it("uses the schedule, not the column, once history exists", () => {
-    const [view] = derive({
+  it("carries the person's reason through untouched", () => {
+    // Display-only by design: the derivation must pass the words on exactly as
+    // stored, never rewrite, score, or default them into something else.
+    const [view] = derive({ habits: [habit({ why: "so I finish the books I keep buying" })] });
+    expect(view!.why).toBe("so I finish the books I keep buying");
+  });
+
+  it("reports no reason rather than inventing one", () => {
+    const [absent] = derive();
+    expect(absent!.why).toBe("");
+    const [nullish] = derive({ habits: [habit({ why: undefined })] });
+    expect(nullish!.why).toBe("");
+  });
+
+  it("uses the schedule, not the column, once history exists", () => {    const [view] = derive({
       targetRows: {
         h1: [
           { effectiveFrom: "2025-08-01", targetPerWeek: 3 },

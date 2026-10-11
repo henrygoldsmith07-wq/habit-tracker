@@ -42,6 +42,12 @@ export interface HabitRow {
   colour: string;
   sort_order: number;
   archived: boolean;
+  /**
+   * The reason the habit exists, in the person's own words. Empty when unset —
+   * never NULL, so there is no third state to reason about. Display-only: no
+   * streak, floor, target, resilience, or insight rule reads it.
+   */
+  why: string;
   created_at: string;
 }
 
@@ -133,6 +139,7 @@ const SCHEMA = `
     colour text not null default '#6366f1' check (colour ~ '^#[0-9A-Fa-f]{6}$'),
     sort_order integer not null default 0,
     archived boolean not null default false,
+    why text not null default '' check (char_length(why) <= 200),
     created_at text not null
   );
   create index if not exists habits_user_idx on habits (user_id, sort_order, created_at);
@@ -288,7 +295,15 @@ export function toClient(h: HabitRow): ClientHabit;
 export function toClient(c: CheckinRow): ClientCheckin;
 export function toClient(row: HabitRow | CheckinRow): ClientHabit | ClientCheckin {
   if ("target_per_week" in row) {
-    return { ...row, archived: Boolean(row.archived), sort_order: Number(row.sort_order) };
+    return {
+      ...row,
+      // `why` is empty for a habit whose row predates the column migration, and
+      // NULL would mean a third state — normalising here keeps every consumer a
+      // plain string.
+      why: (row as HabitRow).why ?? "",
+      archived: Boolean(row.archived),
+      sort_order: Number(row.sort_order),
+    };
   }
   // `value` is a Postgres `numeric`, which the driver returns as a string (or
   // null). Normalising here keeps every consumer a number-or-null, so no route
@@ -387,6 +402,8 @@ export async function insertHabit(
     target_per_week: number;
     colour: string;
     sort_order?: number;
+    /** The person's own reason for this habit, capped short. Defaults to none. */
+    why?: string;
     /**
      * The habit's creation day in the *person's* local calendar. The caller
      * supplies it because the app's unit of record is the user's local day, and
@@ -405,11 +422,12 @@ export async function insertHabit(
     colour: input.colour,
     sort_order: sortOrder,
     archived: false,
+    why: input.why?.trim().slice(0, 200) ?? "",
     created_at: new Date().toISOString(),
   };
   const createdDay = input.createdDay ?? localDayOf(row.created_at);
   await query(
-    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     [
       row.id,
       row.user_id,
@@ -418,6 +436,7 @@ export async function insertHabit(
       row.colour,
       row.sort_order,
       row.archived,
+      row.why,
       row.created_at,
     ],
     client,
@@ -433,7 +452,7 @@ export async function updateHabit(
   userId: string,
   habitId: string,
   fields: Partial<
-    Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived">
+    Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived" | "why">
   >,
   options: { effectiveDay?: string; client?: Queryable } = {},
 ): Promise<HabitRow | undefined> {
@@ -444,7 +463,8 @@ export async function updateHabit(
        target_per_week = coalesce($4, target_per_week),
        colour = coalesce($5, colour),
        sort_order = coalesce($6, sort_order),
-       archived = coalesce($7, archived)
+       archived = coalesce($7, archived),
+       why = coalesce($8, why)
      where id = $1 and user_id = $2
      returning *`,
     [
@@ -455,6 +475,7 @@ export async function updateHabit(
       fields.colour ?? null,
       fields.sort_order ?? null,
       fields.archived ?? null,
+      fields.why ?? null,
     ],
     client,
   );
@@ -506,6 +527,8 @@ export async function upsertImportedHabit(
     colour: string;
     sort_order: number;
     archived: boolean;
+    /** The person's own reason, carried so a restore keeps it. */
+    why?: string;
     created_at: string;
     /** Full target schedule carried by an export, oldest last. */
     targets?: TargetVersion[];
@@ -532,6 +555,7 @@ export async function upsertImportedHabit(
         colour: row.colour,
         sort_order: row.sort_order,
         archived: row.archived,
+        why: row.why,
       },
       // The incoming target is the habit's *current* value, so it is recorded
       // from its creation day — a restore must never make the person's own
@@ -596,6 +620,7 @@ async function insertHabitRow(
     colour: string;
     sort_order: number;
     archived: boolean;
+    why?: string;
     created_at: string;
     targets?: TargetVersion[];
     pauses?: PauseInterval[];
@@ -603,8 +628,18 @@ async function insertHabitRow(
   client?: Queryable,
 ): Promise<void> {
   await query(
-    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
-    [row.id, userId, row.name, row.target_per_week, row.colour, row.sort_order, row.archived, row.created_at],
+    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    [
+      row.id,
+      userId,
+      row.name,
+      row.target_per_week,
+      row.colour,
+      row.sort_order,
+      row.archived,
+      row.why?.trim().slice(0, 200) ?? "",
+      row.created_at,
+    ],
     client,
   );
 }

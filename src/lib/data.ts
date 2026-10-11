@@ -56,6 +56,11 @@ export interface HabitInput {
   name: string;
   targetPerWeek: number;
   colour: string;
+  /**
+   * The person's own reason for this habit, in their words. Optional and
+   * display-only — no scoring rule reads it. Empty means not written yet.
+   */
+  why?: string;
 }
 
 /**
@@ -468,7 +473,17 @@ export function useHabitData() {
       // replayed on Thursday would appear to have existed all along, quietly
       // inventing two weeks of history it never had.
       const createdDay = todayRef.current;
-      const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0, created_day: createdDay };
+      const payload = {
+        name: trimmed,
+        target_per_week: input.targetPerWeek,
+        colour: input.colour,
+        sort_order: habits?.length ?? 0,
+        created_day: createdDay,
+        // Travels with the payload on every path for the same reason as
+        // created_day: dropping it on an offline queue would silently discard
+        // the one sentence the person typed about why this matters.
+        why: input.why?.trim().slice(0, 200) ?? "",
+      };
       if (!isOnline()) {
         // The placeholder id is minted first and recorded *inside* the queued
         // insert. Replay needs it to rewrite the check-ins, renames and deletes
@@ -493,8 +508,7 @@ export function useHabitData() {
         setHabits((c) => [...(c ?? []), temp]);
         return;
       }
-      const res = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(payload) });
-      if (!res.ok) {
+      const res = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(payload) });      if (!res.ok) {
         // Queue for retry unless the API rejected the row itself
         // (validation failures will fail identically forever).
         if (res.status === 0 || !isPermanentHttpError(res.status)) {
@@ -535,6 +549,7 @@ export function useHabitData() {
         target_per_week: input.targetPerWeek,
         colour: input.colour,
         effective_day: todayRef.current,
+        why: input.why?.trim().slice(0, 200) ?? "",
       };
       enqueue({ kind: "update_habit", payload: { id, ...update } });
       markChanged();
@@ -550,6 +565,7 @@ export function useHabitData() {
         target_per_week: input.targetPerWeek,
         colour: input.colour,
         effective_day: todayRef.current,
+        why: input.why?.trim().slice(0, 200) ?? "",
       }),
     });
     if (!res.ok) {

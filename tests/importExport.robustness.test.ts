@@ -12,7 +12,6 @@ const habit: DbHabit = {
   archived: false,
   created_at: "2025-07-01T00:00:00.000Z",
 };
-
 const checkin = (id: string, day: string): DbCheckin => ({
   id,
   habit_id: "h1",
@@ -27,6 +26,28 @@ describe("import/export robustness", () => {
     expect(exp.version).toBe(EXPORT_SCHEMA_VERSION);
     expect(validateImport(exp).ok).toBe(true);
     expect(validateImport({ ...exp, version: EXPORT_SCHEMA_VERSION + 1 }).ok).toBe(false);
+  });
+
+  // The person's own words are the point of the column: they must survive a
+  // backup round-trip, and a bundle that predates the column must still import
+  // as "no reason" rather than being rejected or growing a NULL.
+  it("carries the reason through an export and accepts a bundle without one", () => {
+    const withWhy = buildExport({ habits: [{ ...habit, why: "so I finish the books I keep buying" }], checkins: [], pulseOptIn: false });
+    expect(withWhy.habits[0]!.why).toBe("so I finish the books I keep buying");
+    expect(validateImport(withWhy).ok).toBe(true);
+
+    const legacy = buildExport({ habits: [{ ...habit, why: undefined }], checkins: [], pulseOptIn: false });
+    expect(legacy.habits[0]!.why).toBe("");
+    expect(validateImport(legacy).ok).toBe(true);
+
+    // An oversized reason is capped by the export sanitiser, so a bundle it
+    // produces is always valid — the same rule `name` and `colour` follow. The
+    // validator itself still rejects a hand-built oversized bundle, so no path
+    // can import data the column would refuse.
+    const tooLong = buildExport({ habits: [{ ...habit, why: "x".repeat(500) }], checkins: [], pulseOptIn: false });
+    expect(tooLong.habits[0]!.why).toBe("x".repeat(200));
+    expect(validateImport(tooLong).ok).toBe(true);
+    expect(validateImport({ ...tooLong, habits: [{ ...tooLong.habits[0]!, why: "x".repeat(201) }] }).ok).toBe(false);
   });
 
   it("carries no account identifier, so the bundle stays portable", () => {

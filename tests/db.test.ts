@@ -42,6 +42,56 @@ afterAll(async () => {
   await closeDb();
 });
 
+describe("backend data layer — a habit's reason", () => {
+  it("stores an explicit reason and defaults to none", async () => {
+    const user = await seedUser("why-present@example.com");
+    const withWhy = await insertHabit(user.id, {
+      name: "Read",
+      target_per_week: 3,
+      colour: "#6366f1",
+      why: "so I finish the books I keep buying",
+    });
+    expect(withWhy.why).toBe("so I finish the books I keep buying");
+
+    // Omitted means not written yet, not a third state to reason about.
+    const without = await insertHabit(user.id, { name: "Walk", target_per_week: 2, colour: "#0ea5e9" });
+    expect(without.why).toBe("");
+  });
+
+  it("trims and caps the reason, so no value can trip a check constraint", async () => {
+    const user = await seedUser("why-capped@example.com");
+    const long = await insertHabit(user.id, {
+      name: "Read",
+      target_per_week: 3,
+      colour: "#6366f1",
+      why: `  ${"x".repeat(500)}  `,
+    });
+    expect(long.why).toBe("x".repeat(200));
+  });
+
+  it("replaces the reason on update and leaves it alone when not sent", async () => {
+    const user = await seedUser("why-update@example.com");
+    const habit = await insertHabit(user.id, {
+      name: "Read",
+      target_per_week: 3,
+      colour: "#6366f1",
+      why: "original reason",
+    });
+
+    // Absent field must preserve what is stored — the same presence semantics
+    // the check-in note/value merge already relies on.
+    const unchanged = await updateHabit(user.id, habit.id, { name: "Read more" });
+    expect(unchanged?.why).toBe("original reason");
+
+    const rewritten = await updateHabit(user.id, habit.id, { why: "a better reason" });
+    expect(rewritten?.why).toBe("a better reason");
+
+    // An empty string is an explicit clear, distinct from omitting the field.
+    const cleared = await updateHabit(user.id, habit.id, { why: "" });
+    expect(cleared?.why).toBe("");
+  });
+});
+
 describe("backend data layer — ownership isolation (the RLS replacement)", () => {
   let alice: Awaited<ReturnType<typeof createUser>>;
   let bob: Awaited<ReturnType<typeof createUser>>;

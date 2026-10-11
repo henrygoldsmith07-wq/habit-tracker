@@ -13,6 +13,13 @@ export interface DbHabit {
   colour: string;
   sort_order: number;
   archived: boolean;
+  /**
+   * The person's own reason for the habit. Optional at this boundary because a
+   * row read from a database that predates the column migration has none;
+   * `toClient` normalises it to "" so consumers always see a string, and
+   * `HabitView.why` is the required form the UI reads. Display-only.
+   */
+  why?: string;
   created_at: string;
 }
 

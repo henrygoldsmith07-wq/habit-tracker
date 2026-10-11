@@ -163,6 +163,18 @@ quantities into a plain readout (times logged, typical, best, total) and, once
 there are enough of them, a neutral rising/steady/falling comparison of recent
 versus earlier amounts — description, never judgement.
 
+### A habit's own words
+
+A habit can carry one short line explaining why it exists, in the person's own
+words. It is shown on the check-in screen only when that habit is in trouble —
+when a floor is active or nothing has been logged yet this week — because that
+is the moment a number stops being enough and the alternative is showing it
+always, where it becomes clutter.
+
+It is display-only, like the check-in columns: no streak, floor, target,
+resilience, or insight rule reads it, and it is never used to judge, rank, or
+prompt anyone. It travels with an export so a restore keeps it.
+
 ## Deleting data
 
 - **Delete a habit** removes its check-ins via cascade, immediately.

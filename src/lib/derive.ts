@@ -38,6 +38,11 @@ export interface HabitView {
   pauses: PauseInterval[];
   sortOrder: number;
   archived: boolean;
+  /**
+   * The person's own reason for this habit, in their words. Empty when unset.
+   * Display-only and never read by a scoring rule.
+   */
+  why: string;
   createdAt: string;
   completedDays: Set<string>;
   doneToday: boolean;
@@ -121,6 +126,9 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       pauses,
       sortOrder: habit.sort_order,
       archived: Boolean(habit.archived),
+      // The habit's reason travels straight through: it is the person's own
+      // words, not a derived fact, so nothing here may reinterpret it.
+      why: habit.why ?? "",
       createdAt: habit.created_at,
       completedDays,
       doneToday: completedDays.has(today),

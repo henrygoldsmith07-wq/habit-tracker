@@ -61,6 +61,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (typeof body.colour !== "string" || !HEX.test(body.colour)) return json({ error: "colour hex" }, 400);
     fields.colour = body.colour;
   }
+  // The person's own reason. Trimming and capping happen here so a value the
+  // client sent oversized can never reach the database and fail a check
+  // constraint.
+  if (body.why !== undefined) {
+    if (typeof body.why !== "string" || body.why.trim().length > 200) {
+      return json({ error: "why must be at most 200 characters" }, 400);
+    }
+    fields.why = body.why.trim();
+  }
   if (body.archived !== undefined) {
     if (typeof body.archived !== "boolean") return json({ error: "archived boolean" }, 400);
     fields.archived = body.archived;

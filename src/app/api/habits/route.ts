@@ -18,6 +18,9 @@ export async function POST(req: NextRequest) {
     return json({ error: "target_per_week must be 1-7" }, 400);
   }
   const colour = typeof body.colour === "string" && HEX.test(body.colour) ? body.colour : "#6366f1";
+  // The person's own reason, capped at the column's length. Optional and empty
+  // by default — nobody is asked to write an essay to add a habit.
+  const why = typeof body.why === "string" ? body.why.trim().slice(0, 200) : "";
   // The client's calendar day, when it sends a well-formed one: the habit's
   // first target version is anchored to the day the person created it, in the
   // calendar they actually live in.
@@ -41,6 +44,7 @@ export async function POST(req: NextRequest) {
     name,
     target_per_week: target as number,
     colour,
+    why,
     sort_order: typeof body.sort_order === "number" && Number.isFinite(body.sort_order) ? (body.sort_order as number) : undefined,
     createdDay,
   });
