@@ -5,6 +5,7 @@ import { HabitForm } from "./HabitForm";
 import { CategoryBadge } from "./CategorySettings";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import type { HabitInput, HabitView } from "@/lib/data";
+import type { WeekStart } from "@/lib/date";
 
 interface ManageListProps {
   active: readonly HabitView[];
@@ -13,9 +14,12 @@ interface ManageListProps {
   updateHabit: (id: string, input: HabitInput) => Promise<void>;
   setArchived: (id: string, archived: boolean) => Promise<void>;
   removeHabit: (id: string) => Promise<void>;
+  /** The person's local day, so a target change can say which week it lands in. */
+  today: string;
+  weekStart: WeekStart;
 }
 
-export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit }: ManageListProps) {
+export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit, today, weekStart }: ManageListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = active.find((view) => view.id === editingId) ?? archived.find((view) => view.id === editingId);
   const atCap = active.length >= MAX_ACTIVE_HABITS;
@@ -42,6 +46,8 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
             setEditingId(null);
           }}
           onCancel={editing ? () => setEditingId(null) : undefined}
+          today={today}
+          weekStart={weekStart}
         />
       </section>
 

@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import type { HabitInput } from "@/lib/data";
+import { monthDayLabel } from "@/lib/date";
+import { targetChangeEffectiveDay } from "@/lib/targets";
+import type { WeekStart } from "@/lib/date";
 
 const COLOURS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#a855f7"];
 
@@ -9,14 +12,23 @@ interface HabitFormProps {
   /** When set, the form edits this habit instead of creating one. */
   initial?: HabitInput;
   submitLabel?: string;
+  /** Today, so a target change can say which week it starts from. */
+  today: string;
+  weekStart: WeekStart;
   onSubmit: (input: HabitInput) => void;
   onCancel?: () => void;
 }
 
-export function HabitForm({ initial, submitLabel = "Add habit", onSubmit, onCancel }: HabitFormProps) {
+export function HabitForm({ initial, submitLabel = "Add habit", today, weekStart, onSubmit, onCancel }: HabitFormProps) {
   const [name, setName] = useState(initial?.name ?? "");
   const [targetPerWeek, setTargetPerWeek] = useState(initial?.targetPerWeek ?? 3);
   const [colour, setColour] = useState(initial?.colour ?? COLOURS[0]!);
+
+  // Changing the bar is the single most consequential edit in this app, so it
+  // states its own consequence rather than leaving the person to guess whether
+  // last month is about to be re-scored: it is not, and here is when it lands.
+  const targetChanged = initial !== undefined && targetPerWeek !== initial.targetPerWeek;
+  const effectiveDay = targetChangeEffectiveDay(today, weekStart);
 
   const submit = (event: React.FormEvent): void => {
     event.preventDefault();
@@ -77,6 +89,14 @@ export function HabitForm({ initial, submitLabel = "Add habit", onSubmit, onCanc
           </div>
         </fieldset>
       </div>
+
+      {targetChanged ? (
+        <p role="status" className="rounded-lg border border-line bg-bg p-3 text-xs text-ink2">
+          Your new target takes effect from <strong className="font-medium text-ink">{monthDayLabel(effectiveDay)}</strong>.
+          This week keeps {initial!.targetPerWeek} a week, and every week you have already kept is judged
+          against the target it was kept against — changing this never repaints your history.
+        </p>
+      ) : null}
 
       <div className="flex items-center gap-3">
         <button
