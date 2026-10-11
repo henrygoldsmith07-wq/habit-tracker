@@ -460,7 +460,15 @@ export function useHabitData() {
         setError(`Active habit limit (${MAX_ACTIVE_HABITS}) reached — archive one to make room.`);
         return;
       }
-      const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 };
+      // `created_day` rides inside the payload on every path — online, queued
+      // offline, and re-queued after a failed attempt. It is not decoration:
+      // the habit's first target version is anchored to this day, and only the
+      // client knows which calendar day the person is living in. Left off, the
+      // server stamps its own clock, so a habit created offline on Tuesday and
+      // replayed on Thursday would appear to have existed all along, quietly
+      // inventing two weeks of history it never had.
+      const createdDay = todayRef.current;
+      const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0, created_day: createdDay };
       if (!isOnline()) {
         // The placeholder id is minted first and recorded *inside* the queued
         // insert. Replay needs it to rewrite the check-ins, renames and deletes
@@ -485,7 +493,7 @@ export function useHabitData() {
         setHabits((c) => [...(c ?? []), temp]);
         return;
       }
-      const res = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify({ ...payload, created_day: today }) });
+      const res = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(payload) });
       if (!res.ok) {
         // Queue for retry unless the API rejected the row itself
         // (validation failures will fail identically forever).
@@ -501,7 +509,11 @@ export function useHabitData() {
       setHabits((current) => [...(current ?? []), res.data]);
       setError(null);
     },
-    [habits, today],
+    // `habits` is read for the cap and the sort order. The creation day comes
+    // from `todayRef`, a ref kept current by an effect, so it never needs to be
+    // a dependency — and reading it from the ref rather than a captured `today`
+    // is what keeps an offline-add's calendar day the day it was actually made.
+    [habits],
   );
 
   const updateHabit = useCallback(async (id: string, input: HabitInput) => {
@@ -511,7 +523,20 @@ export function useHabitData() {
       return;
     }
     if (!isOnline()) {
-      enqueue({ kind: "update_habit", payload: { id, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } });
+      // `effective_day` travels with the update on both paths, for the same
+      // reason a check-in carries its own day: the server must learn which
+      // calendar day this change was made on. `targetOn` scores every week
+      // against the version in force when that week started, so the effective
+      // day decides whether a retarget lands this week or the next — and a
+      // serverless server runs in UTC, which is the wrong day for anyone east
+      // or west of it.
+      const update = {
+        name: trimmed,
+        target_per_week: input.targetPerWeek,
+        colour: input.colour,
+        effective_day: todayRef.current,
+      };
+      enqueue({ kind: "update_habit", payload: { id, ...update } });
       markChanged();
       setQueueSize(readQueue().length);
       setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } : h)));
@@ -520,7 +545,12 @@ export function useHabitData() {
     }
     const res = await api<DbHabit>(`/api/habits/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour }),
+      body: JSON.stringify({
+        name: trimmed,
+        target_per_week: input.targetPerWeek,
+        colour: input.colour,
+        effective_day: todayRef.current,
+      }),
     });
     if (!res.ok) {
       setError(res.message);

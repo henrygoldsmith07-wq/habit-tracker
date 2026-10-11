@@ -33,10 +33,36 @@ export interface SyncAdapter {
     note?: string | null;
   }): Promise<SyncError | null>;
   deleteCheckin(p: { habit_id: string; day: string }): Promise<SyncError | null>;
-  /** Resolves to the server-assigned habit id once the row exists. */
-  insertHabit(p: { name: string; target_per_week: number; colour: string; sort_order: number }): Promise<{ id: string } | SyncError>;
-  updateHabit(p: { id: string; name: string; target_per_week: number; colour: string }): Promise<SyncError | null>;
-  archiveHabit(p: { id: string; archived: boolean }): Promise<SyncError | null>;
+  /**
+   * Resolves to the server-assigned habit id once the row exists.
+   *
+   * `created_day` is the client's calendar day of creation. It is part of the
+   * payload, not an afterthought, because the habit's first target version is
+   * anchored to it and only the client knows which day the person is in — an
+   * offline habit replayed days later would otherwise be back-dated to whenever
+   * the queue happened to drain.
+   */
+  insertHabit(p: {
+    name: string;
+    target_per_week: number;
+    colour: string;
+    sort_order: number;
+    created_day: string;
+  }): Promise<{ id: string } | SyncError>;
+  /**
+   * `effective_day` is the client's calendar day the change was made on, which
+   * is what decides whether a retarget lands this week or the next. Optional
+   * only for payloads queued by builds that predate it, which the server still
+   * accepts and stamps with its own clock.
+   */
+  updateHabit(p: {
+    id: string;
+    name: string;
+    target_per_week: number;
+    colour: string;
+    effective_day?: string;
+  }): Promise<SyncError | null>;
+  archiveHabit(p: { id: string; archived: boolean; effective_day?: string }): Promise<SyncError | null>;
   deleteHabit(p: { id: string }): Promise<SyncError | null>;
 }
 
@@ -74,13 +100,25 @@ async function apply(
       return { error: await adapter.deleteCheckin(p) };
     }
     case "insert_habit": {
-      const p = item.payload as { name: string; target_per_week: number; colour: string; sort_order: number };
+      const p = item.payload as {
+        name: string;
+        target_per_week: number;
+        colour: string;
+        sort_order: number;
+        created_day: string;
+      };
       const out = await adapter.insertHabit(p);
       if (out && "id" in out) return { error: null, createdId: out.id };
       return { error: out ?? null };
     }
     case "update_habit": {
-      const p = item.payload as { id: string; name: string; target_per_week: number; colour: string };
+      const p = item.payload as {
+        id: string;
+        name: string;
+        target_per_week: number;
+        colour: string;
+        effective_day: string;
+      };
       return { error: await adapter.updateHabit(p) };
     }
     case "archive_habit": {
