@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  correctableDays,
   lastNDays,
   loggableDaysOfWeek,
+  monthDayLabel,
   msUntilNextLocalMidnight,
   startOfWeek,
   startOfWeekISO,
@@ -102,6 +104,54 @@ describe("loggable days of a week", () => {
         for (let i = 1; i < days.length; i += 1) expect(days[i]! > days[i - 1]!).toBe(true);
       }
     }
+  });
+
+  it("names a day as month and day", () => {
+    expect(monthDayLabel("2025-08-12")).toBe("Aug 12");
+    expect(monthDayLabel("2025-01-01")).toBe("Jan 1");
+    expect(monthDayLabel("2024-12-31")).toBe("Dec 31");
+  });
+});
+
+describe("correctable days of a past week", () => {
+  // Backfilling history. Two edges must never be offered, or the app invites a
+  // check-in that could not have been real.
+
+  it("offers the days up to today, never a day still in the future", () => {
+    // 2025-07-09 is a Wednesday; its Sunday-start week runs 07-06 .. 07-12.
+    expect(correctableDays("2025-07-06", "2025-07-09", "2025-01-01")).toEqual([
+      "2025-07-06",
+      "2025-07-07",
+      "2025-07-08",
+      "2025-07-09",
+    ]);
+  });
+
+  it("offers the whole week once it has ended", () => {
+    const days = correctableDays("2025-07-06", "2025-08-01", "2025-01-01");
+    expect(days).toHaveLength(7);
+    expect(days.at(-1)).toBe("2025-07-12");
+  });
+
+  it("excludes days from before the habit existed", () => {
+    // Habit created on the Wednesday: Mon and Tue predate it.
+    expect(correctableDays("2025-07-06", "2025-07-09", "2025-07-08")).toEqual([
+      "2025-07-08",
+      "2025-07-09",
+    ]);
+  });
+
+  it("returns nothing when the week is entirely in the future", () => {
+    expect(correctableDays("2025-07-06", "2025-07-02", "2025-01-01")).toEqual([]);
+  });
+
+  it("returns nothing when the week predates the habit", () => {
+    expect(correctableDays("2025-07-06", "2025-08-01", "2025-08-04")).toEqual([]);
+  });
+
+  it("stays chronological and within the week across boundaries", () => {
+    const days = correctableDays("2024-12-29", "2025-01-02", "2024-12-01");
+    expect(days).toEqual(["2024-12-29", "2024-12-30", "2024-12-31", "2025-01-01", "2025-01-02"]);
   });
 });
 

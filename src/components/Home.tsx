@@ -96,7 +96,9 @@ export function Home() {
         {!data.loading ? (
           <>
             {tab === "today" ? <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} /> : null}
-            {tab === "history" ? <HistoryTable views={data.views} /> : null}
+            {tab === "history" ? (
+              <HistoryTable views={data.views} today={data.today} onToggleDay={(habitId, day, completed) => void data.toggle(habitId, day, completed)} />
+            ) : null}
             {tab === "manage" ? (
               <div className="space-y-6">
                 <button

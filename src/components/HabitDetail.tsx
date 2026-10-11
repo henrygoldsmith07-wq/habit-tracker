@@ -6,7 +6,7 @@ import type { DbCheckin } from "@/lib/types";
 import { HabitTimeline } from "./HabitTimeline";
 import { CheckinNoteEditor } from "./CheckinNoteEditor";
 import { amountTrendSentence, formatAmount } from "@/lib/amounts";
-import { addDays, loggableDaysOfWeek, WEEKDAY_NAMES, weekdayOf, type WeekStart } from "@/lib/date";
+import { addDays, loggableDaysOfWeek, monthDayLabel, weekdayOf, WEEKDAY_NAMES, type WeekStart } from "@/lib/date";
 
 /**
  * Everything the app knows about one habit, in three plain tiers.
@@ -255,8 +255,6 @@ function commonestDay(view: HabitView): string {
 /** How many annotated check-ins the log shows before it stops listing. */
 const CHECKIN_LOG_LIMIT = 8;
 
-const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /**
  * The optional amount and note a person attached to a check-in, read back in
  * reverse-chronological order.
@@ -322,6 +320,5 @@ function RecentCheckins({ checkins, today, idPrefix }: { checkins: readonly DbCh
 function dayLabel(day: string, today: string): string {
   if (day === today) return "Today";
   if (day === addDays(today, -1)) return "Yesterday";
-  const [, month, date] = day.split("-").map(Number);
-  return `${(WEEKDAY_NAMES[weekdayOf(day)] ?? day).slice(0, 3)} ${MONTH_ABBR[(month ?? 1) - 1]} ${date}`;
+  return `${(WEEKDAY_NAMES[weekdayOf(day)] ?? day).slice(0, 3)} ${monthDayLabel(day)}`;
 }

@@ -15,12 +15,12 @@
 
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { amountStats, type AmountStats } from "./amounts";
-import { localDayOf, type WeekStart } from "./date";
+import { addDays, localDayOf, type WeekStart } from "./date";
 import { habitInsights, readHabit, type HabitReading, type Insight } from "./insights";
 import type { PauseInterval } from "./pauses";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
 import { weekCounts, weeklyStreak } from "./streaks";
-import { scheduleOf, targetForWeek, targetOn, type TargetSchedule, type TargetVersion } from "./targets";
+import { scheduleOf, targetForWeek, targetOn, hasTargetFrom, type TargetSchedule, type TargetVersion } from "./targets";
 import type { DbHabit } from "./types";
 
 /** How many past weeks the history table and resilience record cover. */
@@ -100,7 +100,14 @@ export function deriveViews(input: DeriveInput): HabitView[] {
     const targetPerWeek = targetOn(schedule, today);
     const weekCount = weekCounts(done, today, 1, weekStart)[0]?.count ?? 0;
     const wk = weeklyStreak(done, schedule, today, createdDay, weekStart);
-    const weeks = weekCounts(done, today, HISTORY_WEEKS, weekStart);
+    // A week the habit did not exist for is not an empty week — it is not the
+    // person's record at all. Left in, a habit created on a Wednesday would open
+    // its history showing seven missed weeks it never had, which is exactly the
+    // quiet dishonesty this ledger exists to avoid. The resilience window keeps
+    // its own wider span, since that derivation needs to see what came before.
+    const weeks = weekCounts(done, today, HISTORY_WEEKS, weekStart).filter((week) =>
+      hasTargetFrom(schedule, addDays(week.weekStart, 6)),
+    );
     const resilienceWeeks = weekCounts(done, today, HISTORY_WEEKS + 1, weekStart);
     const context = { completedDays: done, todayISO: today, schedule, pauses, weekStart };
 

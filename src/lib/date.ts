@@ -115,6 +115,33 @@ export function weekdayOf(iso: string): number {
   return new Date(utcAnchor(iso)).getUTCDay();
 }
 
+const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Aug 12". Used wherever a week or a day needs naming without a full date. */
+export function monthDayLabel(iso: string): string {
+  const [, month, day] = iso.split("-").map(Number);
+  return `${MONTH_ABBR[(month ?? 1) - 1]} ${day}`;
+}
+
+/**
+ * The days of the week starting at `weekStart` that can still be corrected.
+ *
+ * Two edges are excluded on purpose. A future day cannot be logged forward, so
+ * a week cannot be filled in that has not happened. And a day before the habit
+ * existed never held a check-in, so offering it would invite a change that
+ * could not have been real. The result is ordered and never longer than seven.
+ */
+export function correctableDays(weekStart: string, today: string, earliestDay: string): string[] {
+  const days: string[] = [];
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = addDays(weekStart, offset);
+    if (day > today) break;
+    if (day < earliestDay) continue;
+    days.push(day);
+  }
+  return days;
+}
+
 export const WEEK_START_LABELS: Record<WeekStart, string> = {
   0: "Sunday",
   1: "Monday",

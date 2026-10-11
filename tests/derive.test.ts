@@ -51,6 +51,23 @@ describe("derived views", () => {
     expect(view!.schedule).toEqual([{ effectiveFrom: "2025-08-01", targetPerWeek: 3 }]);
   });
 
+  it("omits weeks from before the habit existed", () => {
+    // "today" is 2025-09-10, a Wednesday. A habit created today has lived
+    // through exactly one week: rendering the other seven would open a brand
+    // new habit's history with seven empty weeks it never had.
+    const [fresh] = derive({ habits: [habit({ created_at: "2025-09-10T08:00:00Z" })] });
+    expect(fresh!.weeks.map((w) => w.weekStart)).toEqual(["2025-09-07"]);
+
+    // A habit six weeks old shows those six weeks and the current one, never
+    // the two before its first day.
+    const [older] = derive({ habits: [habit({ created_at: "2025-08-08T08:00:00Z" })] });
+    expect(older!.weeks[0]!.weekStart).toBe("2025-08-03");
+    expect(older!.weeks.at(-1)!.weekStart).toBe("2025-09-07");
+    expect(older!.weeks.every((w) => w.weekStart >= "2025-08-03")).toBe(true);
+    // Per-week bars stay parallel to the weeks they belong to.
+    expect(older!.weekTargets).toHaveLength(older!.weeks.length);
+  });
+
   it("uses the schedule, not the column, once history exists", () => {
     const [view] = derive({
       targetRows: {
