@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { CategorySettings } from "@/components/CategorySettings";
 import { WeekStartSettings } from "@/components/WeekStartSettings";
@@ -14,8 +14,10 @@ import { PulseSettings } from "@/components/PulseSettings";
 import { TodayList } from "@/components/TodayList";
 import { Landing } from "@/components/Landing";
 import { Logo } from "@/components/Logo";
+import { WeekReview, useWeekReviewSeen } from "@/components/WeekReview";
 import { useAuth } from "@/lib/auth";
 import { useHabitData } from "@/lib/data";
+import { buildWeekReview } from "@/lib/weekReview";
 
 type Tab = "today" | "history" | "manage";
 
@@ -28,6 +30,16 @@ export function Home() {
   const data = useHabitData();
   const auth = useAuth();
   const [tab, setTab] = useState<Tab>("today");
+
+  // The review of the just-closed week, and whether this account has already
+  // seen it. Computed from the views unconditionally (it is a pure, cheap
+  // derivation) so the seen-store hook can follow the Rules of Hooks above the
+  // auth gate below.
+  const review = useMemo(
+    () => buildWeekReview(data.views, data.today, data.weekStart),
+    [data.views, data.today, data.weekStart],
+  );
+  const reviewSeen = useWeekReviewSeen(review?.weekStart ?? null);
 
   // Auth gate: secure by default. Anyone without a session — including the
   // brief moment before we know — sees the landing page rather than a bare
@@ -95,7 +107,14 @@ export function Home() {
         ) : null}
         {!data.loading ? (
           <>
-            {tab === "today" ? <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} /> : null}
+            {tab === "today" ? (
+              <>
+                {review && !reviewSeen.seen ? (
+                  <WeekReview review={review} onDismiss={reviewSeen.dismiss} onSeeHistory={() => setTab("history")} />
+                ) : null}
+                <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} />
+              </>
+            ) : null}
             {tab === "history" ? (
               <HistoryTable views={data.views} today={data.today} onToggleDay={(habitId, day, completed) => void data.toggle(habitId, day, completed)} />
             ) : null}

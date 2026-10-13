@@ -175,6 +175,29 @@ It is display-only, like the check-in columns: no streak, floor, target,
 resilience, or insight rule reads it, and it is never used to judge, rank, or
 prompt anyone. It travels with an export so a restore keeps it.
 
+### A week in review
+
+Once a week has closed, Habit looks back at it on purpose. The morning a new
+week opens — and for the rest of that week, until it is dismissed — the Check-in
+tab opens with a short reading of how the previous week actually ended: habit by
+habit, against the target each was *kept against*, not today's. It reuses the
+history table's own words, so a week reads the same here as it does there:
+
+- **met target** — reached that week's bar (the bar in force that week).
+- **kept alive below it** — at least one check-in, short of the target.
+- **went empty** — no check-ins. Presented as information, never a verdict.
+- **set aside** — inside a deliberate pause, so not a record at all.
+
+It also surfaces the two facts the product's thesis turns on: whether a comeback
+followed an empty week (aggregated across habits), and — for a habit that went
+quiet — the reason the person wrote for it, shown back to them at exactly the
+"week that went badly" it was saved for. Every line carries the numbers behind
+it. None of it is scored, and none of it carries into the new week: closing the
+panel is remembered, so it appears once per week and never blocks the current
+week's work. A week nothing can be said about (a brand-new account, or one with
+no habits old enough to have a previous week) shows nothing rather than a
+placeholder.
+
 ## Deleting data
 
 - **Delete a habit** removes its check-ins via cascade, immediately.

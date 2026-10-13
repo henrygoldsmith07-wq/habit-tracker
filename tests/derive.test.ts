@@ -81,7 +81,8 @@ describe("derived views", () => {
     expect(nullish!.why).toBe("");
   });
 
-  it("uses the schedule, not the column, once history exists", () => {    const [view] = derive({
+  it("uses the schedule, not the column, once history exists", () => {
+    const [view] = derive({
       targetRows: {
         h1: [
           { effectiveFrom: "2025-08-01", targetPerWeek: 3 },
