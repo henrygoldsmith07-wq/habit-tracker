@@ -212,6 +212,17 @@ matters most; the order is a display concern persisted through `PATCH
 /api/habits`, and it applies to the Check-in tab at once. With at most five
 active habits, order is the cheapest prioritisation there is.
 
+### Plan the week (optional, forward-looking)
+
+Everything else in Habit is retrospective — this is the deliberate exception.
+Toggle "Plan this week" in Manage and the Check-in tab gains a quiet panel
+where each habit's days can be sketched for *this week only*: "If everything
+goes well, this is the week I'd like." It is a rehearsal, not a commitment:
+picks live on this device, expire with the week, and are *never* compared
+against the actual log — there is no "missed your plan" state, no score, no
+notification of any kind, and carrying the shape forward is a button (seeded
+from last week's actual days) rather than an assumption.
+
 ## Deleting data
 
 - **Delete a habit** removes its check-ins via cascade, immediately.

@@ -12,6 +12,7 @@ import { ManageList } from "@/components/ManageList";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PulseSettings } from "@/components/PulseSettings";
 import { TodayList } from "@/components/TodayList";
+import { WeeklyFocusGate, WeeklyFocusSettings } from "@/components/WeeklyFocus";
 import { Landing } from "@/components/Landing";
 import { Logo } from "@/components/Logo";
 import { WeekReview, useWeekReviewSeen } from "@/components/WeekReview";
@@ -115,6 +116,7 @@ export function Home() {
             {tab === "today" ? (
               <>
                 {active.length > 0 && !resilienceAwake ? <EarlyWeeks /> : null}
+                <WeeklyFocusGate views={active} today={data.today} weekStart={data.weekStart} />
                 {review && !reviewSeen.seen ? (
                   <WeekReview review={review} onDismiss={reviewSeen.dismiss} onSeeHistory={() => setTab("history")} />
                 ) : null}
@@ -145,6 +147,7 @@ export function Home() {
                   weekStart={data.weekStart}
                 />
                 <ExportImport exportData={data.exportData} importData={data.importData} />
+                <WeeklyFocusSettings />
                 <EveningNudgeSettings />
                 <PulseSettings enabled={data.pulseOptIn} onChange={data.setPulseOptIn} />
                 <CategorySettings />
