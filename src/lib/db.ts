@@ -502,6 +502,21 @@ export async function updateHabit(
   return updated;
 }
 
+/**
+ * Sets the display order of the caller's habits to `orderedIds`, index by
+ * index. Only ids the caller owns are touched: a foreign or unknown id simply
+ * updates no row, so a stale client posting an old order can never reorder
+ * someone else's list. Wrapped in a transaction so a failure midway cannot
+ * leave two habits sharing a sort_order.
+ */
+export async function setHabitOrder(userId: string, orderedIds: readonly string[]): Promise<void> {
+  await withTransaction(async (tx) => {
+    for (const [index, id] of orderedIds.entries()) {
+      await query("update habits set sort_order = $3 where id = $1 and user_id = $2", [id, userId, index], tx);
+    }
+  });
+}
+
 export async function deleteHabit(userId: string, habitId: string): Promise<boolean> {
   const rows = await query<{ id: string }>(
     "delete from habits where id = $1 and user_id = $2 returning id",

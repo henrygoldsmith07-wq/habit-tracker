@@ -580,6 +580,40 @@ export function useHabitData() {
     setError(null);
   }, []);
 
+  const reorderHabits = useCallback(
+    async (orderedIds: string[]) => {
+      // Optimistic: the list moves the instant a direction is tapped, then
+      // reverts if the server refuses. `habits` not in the list (archived rows)
+      // keep their existing relative order at the end, because Array.sort is
+      // stable over the tie.
+      const previous = habits;
+      setHabits((current) => {
+        if (!current) return current;
+        const rank = new Map(orderedIds.map((id, i) => [id, i]));
+        return [...current].sort((a, b) => (rank.get(a.id) ?? orderedIds.length) - (rank.get(b.id) ?? orderedIds.length));
+      });
+      if (!isOnline()) {
+        // Reordering is a display refinement, not a record the offline queue
+        // models; it needs a round-trip. Revert and say so rather than pretend.
+        if (previous) setHabits(previous);
+        setError("Reordering needs a connection — go online and try again.");
+        return;
+      }
+      const res = await api("/api/habits", { method: "PATCH", body: JSON.stringify({ order: orderedIds }) });
+      if (!res.ok) {
+        if (previous) setHabits(previous);
+        setError(res.message);
+        return;
+      }
+      // Order lives on this device's rows once confirmed; a fresh /api/data
+      // returns them already sorted by sort_order, so no local mirror is needed.
+      markChanged();
+      setQueueSize(readQueue().length);
+      setError(null);
+    },
+    [habits],
+  );
+
   const setArchived = useCallback(async (id: string, archived: boolean) => {
     if (!isOnline()) {
       // Archive is its own queue kind — replaying it as update_habit would
@@ -753,6 +787,7 @@ export function useHabitData() {
     updateHabit,
     setArchived,
     removeHabit,
+    reorderHabits,
     exportData,
     importData,
   };

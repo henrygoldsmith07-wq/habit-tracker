@@ -20,6 +20,7 @@ const {
   listHabitPauses,
   listHabitTargets,
   listHabits,
+  setHabitOrder,
   setWeekStart,
   upsertCheckin,
   upsertImportedHabit,
@@ -40,6 +41,49 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await closeDb();
+});
+
+describe("backend data layer — habit ordering", () => {
+  async function threeHabits(tag: string) {
+    const user = await seedUser(`order-${tag}@example.com`);
+    const a = await insertHabit(user.id, { name: "Read", target_per_week: 3, colour: "#6366f1", sort_order: 0 });
+    const b = await insertHabit(user.id, { name: "Run", target_per_week: 2, colour: "#0ea5e9", sort_order: 1 });
+    const c = await insertHabit(user.id, { name: "Piano", target_per_week: 3, colour: "#10b981", sort_order: 2 });
+    return { user, a, b, c };
+  }
+
+  it("reorders the caller's habits to the given sequence", async () => {
+    const { user, a, b, c } = await threeHabits("basic");
+    // One network round-trip persists the whole order, and reads reflect it.
+    await setHabitOrder(user.id, [c.id, a.id, b.id]);
+    const names = (await listHabits(user.id)).map((h) => h.name);
+    expect(names).toEqual(["Piano", "Read", "Run"]);
+    // The rows themselves carry the new index.
+    const order = Object.fromEntries((await listHabits(user.id)).map((h) => [h.id, h.sort_order]));
+    expect(order[c.id]).toBe(0);
+    expect(order[a.id]).toBe(1);
+    expect(order[b.id]).toBe(2);
+  });
+
+  it("ignores ids the caller does not own, so no cross-account leak is possible", async () => {
+    const mine = await threeHabits("own");
+    const other = await seedUser("order-other@example.com");
+    const theirHabit = await insertHabit(other.id, { name: "Theirs", target_per_week: 1, colour: "#ef4444", sort_order: 0 });
+    // Posting someone else's id and a non-existent one writes no owned row.
+    // Note the list omits `mine.c` deliberately: setHabitOrder only assigns
+    // indexes to the ids it is given, so an omitted habit keeps its stored
+    // position rather than being shoved to an end.
+    await setHabitOrder(mine.user.id, [mine.b.id, theirHabit.id, "does-not-exist", mine.a.id]);
+
+    const mineRows = await listHabits(mine.user.id);
+    // Run→0, Read→3; Piano(c) untouched at its stored 2.
+    expect(mineRows.map((h) => h.name)).toEqual(["Run", "Piano", "Read"]);
+    // The other account's habit is completely unaffected.
+    const otherRows = await listHabits(other.id);
+    expect(otherRows).toHaveLength(1);
+    expect(otherRows[0]!.name).toBe("Theirs");
+    expect(otherRows[0]!.sort_order).toBe(0);
+  });
 });
 
 describe("backend data layer — a habit's reason", () => {

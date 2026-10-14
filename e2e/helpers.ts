@@ -73,3 +73,12 @@ export function checkInTab(page: Page) {
     .getByRole("navigation", { name: "Sections" })
     .getByRole("button", { name: "Check-in", exact: true });
 }
+
+/**
+ * The footer link to the Manage screen. It is only rendered when the current
+ * tab is not already Manage, so it is a reliable way back from Check-in or
+ * History (and it is the same control addHabitViaUi uses).
+ */
+export function manageTab(page: Page) {
+  return page.getByRole("button", { name: "Manage habits & settings" });
+}

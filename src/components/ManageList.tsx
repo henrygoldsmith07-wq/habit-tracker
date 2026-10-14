@@ -14,15 +14,28 @@ interface ManageListProps {
   updateHabit: (id: string, input: HabitInput) => Promise<void>;
   setArchived: (id: string, archived: boolean) => Promise<void>;
   removeHabit: (id: string) => Promise<void>;
+  /** Persists a new order for the active habits, given their ids top to bottom. */
+  reorderHabits: (orderedIds: string[]) => Promise<void>;
   /** The person's local day, so a target change can say which week it lands in. */
   today: string;
   weekStart: WeekStart;
 }
 
-export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit, today, weekStart }: ManageListProps) {
+export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit, reorderHabits, today, weekStart }: ManageListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = active.find((view) => view.id === editingId) ?? archived.find((view) => view.id === editingId);
   const atCap = active.length >= MAX_ACTIVE_HABITS;
+
+  // Swaps a habit with its neighbour and persists the whole order. Top to
+  // bottom here is the order on the Check-in tab, so "up" means "check it off
+  // earlier in the week" — the one thing worth controlling with a cap of five.
+  const moveHabit = (index: number, direction: -1 | 1): void => {
+    const target = index + direction;
+    if (target < 0 || target >= active.length) return;
+    const ids = active.map((view) => view.id);
+    [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+    void reorderHabits(ids);
+  };
 
   return (
     <div className="space-y-6">
@@ -86,6 +99,30 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                   </div>
                 </div>
                 <CategoryBadge name={view.name} />
+                {/* Reorder controls. Buttons rather than drag-and-drop: with a
+                    cap of five habits the swap is two taps, works on touch and
+                    keyboard, and needs no pointer emulation. The first and last
+                    rows disable the direction that would move them off the end. */}
+                <span className="flex flex-col">
+                  <button
+                    type="button"
+                    onClick={() => moveHabit(active.indexOf(view), -1)}
+                    disabled={active.indexOf(view) === 0}
+                    aria-label={`Move ${view.name} up`}
+                    className="rounded px-1 text-ink3 transition-colors hover:text-ink disabled:opacity-30 disabled:hover:text-ink3"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveHabit(active.indexOf(view), 1)}
+                    disabled={active.indexOf(view) === active.length - 1}
+                    aria-label={`Move ${view.name} down`}
+                    className="rounded px-1 text-ink3 transition-colors hover:text-ink disabled:opacity-30 disabled:hover:text-ink3"
+                  >
+                    ▼
+                  </button>
+                </span>
                 <button
                   type="button"
                   onClick={() => setEditingId(view.id)}

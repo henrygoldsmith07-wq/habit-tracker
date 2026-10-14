@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { countActiveHabits, insertHabit, toClient } from "@/lib/db";
+import { countActiveHabits, insertHabit, setHabitOrder, toClient } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate, localDayOf } from "@/lib/date";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function POST(req: NextRequest) {
   const { user, denial } = await requireUser(req);
@@ -49,4 +50,32 @@ export async function POST(req: NextRequest) {
     createdDay,
   });
   return NextResponse.json(toClient(habit), { status: 201 });
+}
+
+/**
+ * Persists the display order of the caller's habits.
+ *
+ * `sort_order` has lived in the schema from the first migration, but until now
+ * nothing set it beyond "the order habits were added", so the Check-in and
+ * Manage lists could not be arranged by what matters. This is a PATCH on the
+ * habits collection rather than a nested route: an exact path, so there is no
+ * chance of a dynamic-segment route shadowing it.
+ *
+ * `setHabitOrder` scopes every update to this user, so an id belonging to
+ * another account (or one that no longer exists) is a no-op rather than an
+ * error, and a habit omitted from the array keeps its stored position.
+ */
+export async function PATCH(req: NextRequest) {
+  const { user, denial } = await requireUser(req);
+  if (denial) return denial;
+
+  const body = (await req.json().catch(() => ({}))) as { order?: unknown };
+  const order = body.order;
+  if (!Array.isArray(order) || order.some((id) => typeof id !== "string" || !ID.test(id))) {
+    return json({ error: "order must be an array of habit ids" }, 400);
+  }
+  // A hard cap keeps a malformed client from asking for an unbounded write.
+  await setHabitOrder(user.id, (order as string[]).slice(0, 256));
+
+  return NextResponse.json({ ok: true });
 }

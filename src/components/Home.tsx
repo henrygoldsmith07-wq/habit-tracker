@@ -134,6 +134,7 @@ export function Home() {
                   updateHabit={data.updateHabit}
                   setArchived={data.setArchived}
                   removeHabit={data.removeHabit}
+                  reorderHabits={data.reorderHabits}
                   today={data.today}
                   weekStart={data.weekStart}
                 />
