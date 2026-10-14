@@ -15,6 +15,18 @@ function focusRegion(page: Page) {
   return page.getByRole("region", { name: "This week's shape" });
 }
 
+/**
+ * Flips the weekly-focus toggle the way a person does: by clicking the label,
+ * not by forcing a synthetic click into the screen-reader-only input (which
+ * WebKit rightly refuses to activate through the overlaying visual span).
+ */
+async function toggleWeeklyFocus(page: Page): Promise<void> {
+  const label = page.locator("label", {
+    has: page.getByRole("checkbox", { name: "Enable weekly focus planning" }),
+  });
+  await label.click();
+}
+
 test.describe("plan the week", () => {
   test("is off by default and toggling on shows a plannable week", async ({ page }) => {
     await signUp(page);
@@ -29,7 +41,7 @@ test.describe("plan the week", () => {
     // The toggle input is screen-reader-only (its visual span handles pointer
     // events), so the check is forced — the same pattern the existing settings
     // toggles share.
-    await page.getByRole("checkbox", { name: "Enable weekly focus planning" }).check({ force: true });
+    await toggleWeeklyFocus(page);
     await checkInTab(page).click();
 
     const focus = focusRegion(page);
@@ -47,7 +59,7 @@ test.describe("plan the week", () => {
     // rendered), so go back to Check-in before returning via the footer link.
     await checkInTab(page).click();
     await manageTab(page).click();
-    await page.getByRole("checkbox", { name: "Enable weekly focus planning" }).check({ force: true });
+    await toggleWeeklyFocus(page);
     await checkInTab(page).click();
 
     const group = focusRegion(page).getByRole("group", { name: `Plan days for ${READ}` });
