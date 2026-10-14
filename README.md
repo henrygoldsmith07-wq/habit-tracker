@@ -198,6 +198,20 @@ week's work. A week nothing can be said about (a brand-new account, or one with
 no habits old enough to have a previous week) shows nothing rather than a
 placeholder.
 
+Because the ledger and the week-in-review both need history, a new account
+would otherwise see none of this for weeks and arrive with a daily-streak
+tracker's expectations. So the landing page *shows* a labelled example week
+before any account exists, and the Check-in tab carries a one-time primer that
+teaches the weekly model until the resilience ledger wakes for real.
+
+### Habit ordering
+
+Check-in and Manage list habits in a stored order (`sort_order`, present since
+the first migration). Manage has up/down controls to arrange them by what
+matters most; the order is a display concern persisted through `PATCH
+/api/habits`, and it applies to the Check-in tab at once. With at most five
+active habits, order is the cheapest prioritisation there is.
+
 ## Deleting data
 
 - **Delete a habit** removes its check-ins via cascade, immediately.

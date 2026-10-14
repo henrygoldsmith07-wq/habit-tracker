@@ -15,9 +15,11 @@ import { TodayList } from "@/components/TodayList";
 import { Landing } from "@/components/Landing";
 import { Logo } from "@/components/Logo";
 import { WeekReview, useWeekReviewSeen } from "@/components/WeekReview";
+import { EarlyWeeks } from "@/components/EarlyWeeks";
 import { useAuth } from "@/lib/auth";
 import { useHabitData } from "@/lib/data";
 import { buildWeekReview } from "@/lib/weekReview";
+import { RESILIENCE_MIN_WEEKS } from "@/lib/limits";
 
 type Tab = "today" | "history" | "manage";
 
@@ -57,6 +59,9 @@ export function Home() {
 
   const active = data.views.filter((view) => !view.archived);
   const archived = data.views.filter((view) => view.archived);
+  // The primer shows only while the resilience ledger is still dormant — once
+  // any habit has the weeks to make the ledger real, the primer yields to it.
+  const resilienceAwake = active.some((view) => view.resilience.observedWeeks >= RESILIENCE_MIN_WEEKS);
 
   return (
     <div className="flex min-h-full flex-1 flex-col bg-bg text-ink">
@@ -109,6 +114,7 @@ export function Home() {
           <>
             {tab === "today" ? (
               <>
+                {active.length > 0 && !resilienceAwake ? <EarlyWeeks /> : null}
                 {review && !reviewSeen.seen ? (
                   <WeekReview review={review} onDismiss={reviewSeen.dismiss} onSeeHistory={() => setTab("history")} />
                 ) : null}

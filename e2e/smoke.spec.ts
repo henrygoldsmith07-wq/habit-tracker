@@ -14,6 +14,20 @@ test.describe("smoke", () => {
     await expect(page.getByText(/Signed in as/)).toHaveCount(0);
   });
 
+  test("visitors see the differentiator shown, not just told", async ({ page }) => {
+    // The week-in-review concept is demonstrated pre-signup so the value is
+    // legible without an account. It is labelled an example and shows no data —
+    // it is a static illustration, checked here so it stays present and honest.
+    await page.goto("/");
+    const example = page.getByRole("region", { name: "What a week looks like" });
+    await expect(example).toBeVisible();
+    await expect(example.getByText("Example", { exact: true })).toBeVisible();
+    // The honest framing and the adaptive-floor differentiator are both shown.
+    await expect(example.getByText(/went empty, which is allowed/i)).toBeVisible();
+    await expect(example.getByText(/A restart counts as much as a perfect run/i)).toBeVisible();
+    await expect(example.getByText(/this week .* is enough; the goal stays/i)).toBeVisible();
+  });
+
   test("security headers are present on document responses", async ({ page }) => {
     const response = await page.goto("/");
     expect(response?.headers()["x-content-type-options"]).toBe("nosniff");
