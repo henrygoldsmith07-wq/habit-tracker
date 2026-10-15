@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { readEveningNudge, shouldShowEveningNudge } from "@/lib/nudge";
+import { readEveningNudge, shouldShowEveningNudge, EVENING_NUDGE_KEY } from "@/lib/nudge";
+import { useStoredFlag } from "@/lib/storedFlag";
 
 /**
  * The app's only reminder. Inline text, evening only, opt-in — never a
  * browser or push notification.
  */
 export function EveningNudgeLine({ undoneCount }: { undoneCount: number }) {
-  const [enabled] = useState<boolean>(() => readEveningNudge());
+  // Reactive: flipping the toggle in Manage shows/hides this without a reload.
+  const enabled = useStoredFlag(EVENING_NUDGE_KEY, () => readEveningNudge());
   const visible = shouldShowEveningNudge(enabled, new Date().getHours(), undoneCount);
 
   if (!visible) return null;

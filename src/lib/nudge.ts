@@ -7,6 +7,8 @@
  * when at least one habit is still undone. Default off, toggled in Manage.
  */
 
+import { notifyStoredFlag } from "./storedFlag";
+
 export const EVENING_NUDGE_KEY = "habit-tracker-evening-nudge";
 export const EVENING_NUDGE_HOUR = 18;
 
@@ -43,6 +45,8 @@ export function writeEveningNudge(enabled: boolean): void {
   } catch {
     // Blocked storage — the nudge simply stays off.
   }
+  // Same-tab readers subscribe rather than re-read, so the write notifies.
+  notifyStoredFlag(EVENING_NUDGE_KEY);
 }
 
 /** Pure check so tests can pass an hour without mocking clocks. */

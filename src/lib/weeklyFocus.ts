@@ -22,9 +22,10 @@
  */
 
 import { addDays, startOfWeek, weekdayOf, WEEKDAY_NAMES, type WeekStart } from "./date";
+import { notifyStoredFlag } from "./storedFlag";
 
 /** Opt-in flag. Stored as `"1"`/`"0"`, default off (absent = off). */
-const WEEKLY_FOCUS_KEY = "habit-tracker-weekly-focus";
+export const WEEKLY_FOCUS_KEY = "habit-tracker-weekly-focus";
 /** Picks for one week: habit id → up to 7 ISO day labels. */
 const WEEKLY_FOCUS_PLAN_KEY = "habit-tracker-weekly-focus-plan";
 /** The week-start the saved picks belong to. */
@@ -44,6 +45,8 @@ export function writeWeeklyFocusOptIn(enabled: boolean): void {
   } catch {
     // Blocked storage — the focus simply stays off.
   }
+  // Same-tab readers subscribe rather than re-read, so the write notifies.
+  notifyStoredFlag(WEEKLY_FOCUS_KEY);
 }
 
 /** The week of ISO days a focus belongs to, used to reset on week rollover. */

@@ -50,8 +50,29 @@ test.describe("plan the week", () => {
     await expect(focus.getByRole("group", { name: `Plan days for ${READ}` })).toBeVisible();
   });
 
-  test("picks are editable, survive a reload, and are never scored against", async ({ page }) => {
+  test("toggling on shows the planner immediately, with no reload", async ({ page }) => {
     await signUp(page);
+    await gotoApp(page);
+    await addHabitViaUi(page, READ);
+
+    // On Manage already after adding; flip the toggle, then go straight back
+    // to Check-in with no reload. The planner must appear: it previously read
+    // the flag once at mount, so the feature looked broken until a refresh.
+    await checkInTab(page).click();
+    await expect(focusRegion(page)).toBeHidden();
+    await manageTab(page).click();
+    await toggleWeeklyFocus(page);
+    await checkInTab(page).click();
+    await expect(focusRegion(page)).toBeVisible();
+
+    // And back off again, symmetrically.
+    await manageTab(page).click();
+    await toggleWeeklyFocus(page);
+    await checkInTab(page).click();
+    await expect(focusRegion(page)).toBeHidden();
+  });
+
+  test("picks are editable, survive a reload, and are never scored against", async ({ page }) => {    await signUp(page);
     await gotoApp(page);
     await addHabitViaUi(page, READ);
 

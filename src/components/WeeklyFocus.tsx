@@ -9,11 +9,13 @@ import {
   readWeeklyFocusOptIn,
   readWeeklyFocusPlan,
   shortDayLabel,
+  WEEKLY_FOCUS_KEY,
   weekDays,
   writeWeeklyFocusOptIn,
   writeWeeklyFocusPlan,
   type WeeklyFocusPlan,
 } from "@/lib/weeklyFocus";
+import { useStoredFlag } from "@/lib/storedFlag";
 
 /**
  * This week's shape — an optional, forward-looking sketch.
@@ -193,15 +195,12 @@ export function WeeklyFocusSettings() {
   );
 }
 
-/** Reads the opt-in fresh at render (the toggle lives in another tab). */
+/** Reads the opt-in reactively (the toggle lives in another tab). */
 export function WeeklyFocusGate({ views, today, weekStart }: { views: readonly HabitView[]; today: string; weekStart: WeekStart }) {
-  const [enabled] = useState<boolean>(() => {
-    try {
-      return readWeeklyFocusOptIn();
-    } catch {
-      return false;
-    }
-  });
+  // Reactive: flipping the toggle in Manage shows/hides the planner without a
+  // reload. Previously this was a useState snapshot, so the feature looked
+  // broken the first time anyone turned it on.
+  const enabled = useStoredFlag(WEEKLY_FOCUS_KEY, readWeeklyFocusOptIn);
   if (!enabled || views.length === 0) return null;
   // Only future-bearing weeks get a plan: with nothing plannable today there
   // is nothing the picks could say.
