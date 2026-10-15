@@ -1,19 +1,22 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { deleteCheckin, upsertCheckin, type UpsertResult } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+import { isValidISODate } from "@/lib/date";
+import { readJsonBody } from "@/lib/validation";
 
 /** Idempotent upsert — the replay target for offline queue writes. */
 export async function PUT(req: NextRequest) {
   const { user, denial } = await requireUser(req);
   if (denial) return denial;
 
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = await readJsonBody(req);
   const habitId = typeof body.habit_id === "string" ? body.habit_id : "";
   const day = typeof body.day === "string" ? body.day : "";
   if (!habitId) return json({ error: "habit_id required" }, 400);
-  if (!DAY.test(day)) return json({ error: "day must be YYYY-MM-DD" }, 400);
+  // A real calendar day, not just day-shaped text: "2026-13-40" matches the
+  // shape but is no one's Tuesday, and a stored non-day would poison every
+  // week-bucketing derivation that reads it.
+  if (!isValidISODate(day)) return json({ error: "day must be YYYY-MM-DD" }, 400);
   if (typeof body.completed !== "boolean") return json({ error: "completed boolean" }, 400);
 
   // Metadata is managed by PRESENCE, not value: an absent key leaves whatever
@@ -52,7 +55,7 @@ export async function DELETE(req: NextRequest) {
   const url = new URL(req.url);
   const habitId = url.searchParams.get("habit_id") ?? "";
   const day = url.searchParams.get("day") ?? "";
-  if (!habitId || !DAY.test(day)) return json({ error: "habit_id and day required" }, 400);
+  if (!habitId || !isValidISODate(day)) return json({ error: "habit_id and day required" }, 400);
 
   await deleteCheckin(user.id, habitId, day); // deleting nothing is fine — idempotent
   return NextResponse.json({ ok: true });

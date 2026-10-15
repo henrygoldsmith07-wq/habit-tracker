@@ -250,9 +250,15 @@ export function useHabitData() {
           name: p.name,
           target_per_week: p.target_per_week,
           colour: p.colour,
-          // The target change is dated from the client's own calendar, so the
-          // server records a version that starts on the day the person made it.
-          effective_day: todayRef.current,
+          // The day the change was *made*, not replayed: the queue carries the
+          // original effective_day, and only payloads from builds that predate
+          // it fall back to today. Re-dating a retarget to the replay day
+          // would silently move which week the new target lands in — the one
+          // thing the historical-target ledger promises never to do.
+          effective_day: p.effective_day ?? todayRef.current,
+          // The person's reason travels on replay exactly as on a direct
+          // write. Dropping it here once silently discarded an offline edit.
+          ...(p.why !== undefined ? { why: p.why } : {}),
         }),
       });
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
@@ -261,8 +267,9 @@ export function useHabitData() {
       const r = await api(`/api/habits/${p.id}`, {
         method: "PATCH",
         // Archiving opens a pause interval and restoring closes it, so weeks
-        // spent set aside are excluded rather than counted as failures.
-        body: JSON.stringify({ archived: p.archived, effective_day: todayRef.current }),
+        // spent set aside are excluded rather than counted as failures. Dated
+        // from the queued day for the same reason as updateHabit above.
+        body: JSON.stringify({ archived: p.archived, effective_day: p.effective_day ?? todayRef.current }),
       });
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
     },
@@ -618,7 +625,9 @@ export function useHabitData() {
     if (!isOnline()) {
       // Archive is its own queue kind — replaying it as update_habit would
       // send an empty column set and fail forever, blocking the queue.
-      enqueue({ kind: "archive_habit", payload: { id, archived } });
+      // `effective_day` is recorded now so the pause interval opens/closes on
+      // the day the person acted, not the day the queue happens to drain.
+      enqueue({ kind: "archive_habit", payload: { id, archived, effective_day: todayRef.current } });
       markChanged();
       setQueueSize(readQueue().length);
       setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, archived } : h)));
@@ -752,6 +761,14 @@ export function useHabitData() {
   }, [habits, checkins, checkinRows, targetRows, pauseRows, today, weekStart]);
 
   const changeWeekStart = useCallback(async (next: WeekStart) => {
+    if (!isOnline()) {
+      // A week-start change re-buckets every derived number against a server
+      // preference the offline queue does not model. Refusing with a message
+      // beats the old behaviour — optimistically re-bucketing, then silently
+      // reverting when the write fails — which read as the setting not working.
+      setError("Week start needs a connection — go online and try again.");
+      return false;
+    }
     const previous = weekStart;
     // Optimistic: every derived number re-buckets immediately, which is the
     // point of the setting. Reverted if the server refuses.

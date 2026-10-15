@@ -10,8 +10,7 @@ import {
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate, localDayOf } from "@/lib/date";
-
-const HEX = /^#[0-9A-Fa-f]{6}$/;
+import { HEX_COLOUR, readJsonBody } from "@/lib/validation";
 
 /**
  * Partial update — rename/recolour/retarget and archiving all go through
@@ -30,7 +29,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (denial) return denial;
 
   const { id } = await ctx.params;
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = await readJsonBody(req);
   const fields: Parameters<typeof updateHabit>[2] = {};
 
   // The client knows which calendar day the person is actually living on; the
@@ -58,7 +57,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     fields.target_per_week = t as number;
   }
   if (body.colour !== undefined) {
-    if (typeof body.colour !== "string" || !HEX.test(body.colour)) return json({ error: "colour hex" }, 400);
+    if (typeof body.colour !== "string" || !HEX_COLOUR.test(body.colour)) return json({ error: "colour hex" }, 400);
     fields.colour = body.colour;
   }
   // The person's own reason. Trimming and capping happen here so a value the

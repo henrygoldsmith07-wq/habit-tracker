@@ -413,6 +413,10 @@ export async function insertHabit(
   },
   client?: Queryable,
 ): Promise<HabitRow> {
+  // Without a caller-supplied transaction the row and its first target version
+  // move together: a failure between the two would leave a habit with no bar
+  // for its own first week, violating the invariant just below.
+  if (!client) return withTransaction((tx) => insertHabit(userId, input, tx));
   const sortOrder = input.sort_order ?? (await listHabits(userId)).length;
   const row: HabitRow = {
     id: randomUUID(),

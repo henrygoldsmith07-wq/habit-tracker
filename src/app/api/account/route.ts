@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { deleteUserCascade, getWeekStart, setWeekStart } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
 import { toWeekStart } from "@/lib/date";
+import { readJsonBody } from "@/lib/validation";
 
 export async function GET(req: NextRequest) {
   const { user, denial } = await requireUser(req);
@@ -18,13 +19,8 @@ export async function PATCH(req: NextRequest) {
   const { user, denial } = await requireUser(req);
   if (denial) return denial;
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "invalid JSON body" }, 400);
-  }
-  const raw = (body as Record<string, unknown>).weekStartDay;
+  const body = await readJsonBody(req);
+  const raw = body.weekStartDay;
   if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw > 6) {
     return json({ error: "weekStartDay must be an integer 0-6" }, 400);
   }
