@@ -230,6 +230,16 @@ from last week's actual days) rather than an assumption.
   and reports how many habits were removed. The local footprint (Pulse
   mirror, consent flag, offline queue, cache) is wiped too.
 
+## Taking your log with you
+
+"Backup & restore" exports two formats from the same bundle, so they can
+never disagree: versioned **JSON** (habits, check-ins, target history,
+pauses, settings) is the restore format — importing it merges faithfully;
+**CSV** (one row per check-in: habit, day, completion, amount, note) is the
+analysis format, opening in any spreadsheet. CSV deliberately cannot be
+re-imported: a restore must carry the target schedule and pauses, or every
+past week would be re-scored against today's goal.
+
 ## Pulse connection
 
 Habit can share its check-ins with Pulse, the personal evidence engine in
@@ -294,8 +304,9 @@ which applies all migrations in filename order.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` | Next.js dev server / production build |
+| `npm start` | Serves the production build (run `build` first; needs `DATABASE_URL` like any server run) |
 | `npm run verify` | Lint + TypeScript + unit tests — the explicit verification gate (CI runs this) |
 | `npm run lint` / `typecheck` | ESLint and `tsc --noEmit` individually |
-| `npm test` | Unit tests |
+| `npm test` / `test:watch` | Unit tests, once or in watch mode |
 | `npm run test:security` | Security self-audit of auth, isolation, headers, config |
-| `npm run e2e` | Playwright smoke/auth/offline/multi-tab/a11y across the browser matrix |
+| `npm run e2e` | Playwright smoke/auth/offline/multi-tab/a11y across the browser matrix (run `e2e:install` first on a fresh checkout to fetch the browsers) |

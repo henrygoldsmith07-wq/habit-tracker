@@ -224,3 +224,46 @@ function isHexColor(s: unknown): boolean {
 function isISODate(s: unknown): boolean {
   return typeof s === "string" && !Number.isNaN(Date.parse(s));
 }
+
+/**
+ * The check-in log as CSV — the portability counterpart to the JSON bundle.
+ *
+ * JSON is the restore format (it round-trips ids, target history, and pauses);
+ * CSV is the *analysis* format: one row per check-in, human-readable, opening
+ * in any spreadsheet. It deliberately carries no ids that matter and cannot
+ * be re-imported — a backup that only existed as CSV could silently lose the
+ * meaning of every past week, which is the one thing this app promises never
+ * to do. Rows follow habit order then day, deterministically.
+ */
+export function buildCheckinsCsv(
+  habits: readonly { id: string; name: string }[],
+  checkins: readonly DbCheckin[],
+): string {
+  const names = new Map(habits.map((h) => [h.id, h.name]));
+  const rows = [...checkins].sort((a, b) => {
+    const orderA = habits.findIndex((h) => h.id === a.habit_id);
+    const orderB = habits.findIndex((h) => h.id === b.habit_id);
+    if (orderA !== orderB) return orderA - orderB;
+    return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
+  });
+  const lines = ["habit_name,day,completed,value,note"];
+  for (const c of rows) {
+    lines.push(
+      [
+        names.get(c.habit_id) ?? "",
+        c.day,
+        c.completed ? "true" : "false",
+        c.value == null ? "" : String(c.value),
+        typeof c.note === "string" ? c.note : "",
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+/** RFC 4180 quoting: quote when the cell contains a comma, quote, or newline. */
+function csvCell(value: string): string {
+  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}

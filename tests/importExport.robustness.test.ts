@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_SCHEMA_VERSION, buildExport, exportableRows, parseImportJSON, validateImport } from "../src/lib/exportImport";
+import { EXPORT_SCHEMA_VERSION, buildCheckinsCsv, buildExport, exportableRows, parseImportJSON, validateImport } from "../src/lib/exportImport";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 const habit: DbHabit = {
@@ -163,5 +163,40 @@ describe("schema backward compatibility (golden v1 fixture)", () => {
       expect(parsed.data.checkins).toHaveLength(2);
       expect(parsed.data.settings.pulseOptIn).toBe(false);
     }
+  });
+});
+
+describe("CSV check-in export (analysis format)", () => {
+  const habits = [
+    { id: "h1", name: "Read" },
+    { id: "h2", name: "Run, morning" },
+  ];
+
+  it("writes one row per check-in in habit order then day", () => {
+    const csv = buildCheckinsCsv(habits, [
+      checkin("c2", "2025-07-02"),
+      { ...checkin("c1", "2025-07-01"), habit_id: "h1", value: 20, note: "pages" },
+      { ...checkin("c3", "2025-07-01"), habit_id: "h2" },
+    ]);
+    expect(csv).toBe(
+      "habit_name,day,completed,value,note\n" +
+        "Read,2025-07-01,true,20,pages\n" +
+        "Read,2025-07-02,true,,\n" +
+        '"Run, morning",2025-07-01,true,,\n',
+    );
+  });
+
+  it("quotes notes containing commas, quotes, or newlines", () => {
+    const csv = buildCheckinsCsv(habits, [
+      { ...checkin("c1", "2025-07-01"), note: 'ran 5k, felt "great"\nreally' },
+    ]);
+    expect(csv).toBe(
+      'habit_name,day,completed,value,note\nRead,2025-07-01,true,,"ran 5k, felt ""great""\nreally"\n',
+    );
+  });
+
+  it("emits an empty string for absent amounts and unknown habit names", () => {
+    const csv = buildCheckinsCsv(habits, [{ ...checkin("c9", "2025-07-03"), habit_id: "gone" }]);
+    expect(csv).toBe("habit_name,day,completed,value,note\n,2025-07-03,true,,\n");
   });
 });
