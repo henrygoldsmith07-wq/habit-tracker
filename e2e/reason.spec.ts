@@ -25,7 +25,14 @@ test.describe("a habit's reason", () => {
     // Editing it is a real save, not a visual-only change: reload and the new
     // value is still the one in the field.
     await page.getByLabel(/Why does this matter/).fill("because the pile on my desk is getting judgemental");
+    // Wait for the save round-trip before re-opening: the edit form seeds from
+    // stored values at mount, so re-editing before the PATCH lands would read
+    // the pre-save row (a test race, not a product one).
+    const saved = page.waitForResponse(
+      (r) => /\/api\/habits\/.+/.test(r.url()) && r.request().method() === "PATCH",
+    );
     await page.getByRole("button", { name: "Save changes" }).click();
+    await saved;
     await page.getByRole("button", { name: "Edit" }).first().click();
     await expect(page.getByLabel(/Why does this matter/)).toHaveValue(
       "because the pile on my desk is getting judgemental",
@@ -41,5 +48,20 @@ test.describe("a habit's reason", () => {
 
     await page.getByRole("button", { name: "Edit" }).first().click();
     await expect(page.getByLabel(/Why does this matter/)).toHaveValue("");
+  });
+
+  test("tapping Edit brings the form to you and focuses it", async ({ page }) => {
+    await signUp(page);
+    await gotoApp(page);
+    await checkInTab(page).click();
+
+    await addHabitViaUi(page, "Read 20 pages");
+
+    // The form lives at the top of Manage while the row tapped is far below
+    // it; entering edit mode must scroll the form into view and put focus in
+    // the name field, or the heading flips to "Edit habit" off-screen.
+    await page.getByRole("button", { name: "Edit" }).first().click();
+    await expect(page.locator("#habit-name")).toBeFocused();
+    await expect(page.locator("#habit-name")).toBeInViewport();
   });
 });

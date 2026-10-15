@@ -115,12 +115,16 @@ export function Home() {
           <>
             {tab === "today" ? (
               <>
+                {/* Order is deliberate: the primer explains the list below it,
+                    then the list itself — the primary action — comes before
+                    everything retrospective or planning, so the check-off is
+                    never pushed viewports down on a phone. */}
                 {active.length > 0 && !resilienceAwake ? <EarlyWeeks /> : null}
-                <WeeklyFocusGate views={active} today={data.today} weekStart={data.weekStart} />
+                <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} />
                 {review && !reviewSeen.seen ? (
                   <WeekReview review={review} onDismiss={reviewSeen.dismiss} onSeeHistory={() => setTab("history")} />
                 ) : null}
-                <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} />
+                <WeeklyFocusGate views={active} today={data.today} weekStart={data.weekStart} />
               </>
             ) : null}
             {tab === "history" ? (

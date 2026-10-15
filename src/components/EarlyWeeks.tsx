@@ -67,7 +67,7 @@ export function EarlyWeeks() {
       className="mb-4 rounded-xl border border-line bg-surface p-5"
     >
       <h2 id="early-weeks-title" className="text-base font-semibold">
-        Habit counts weeks, not days
+        How the first weeks work
       </h2>
       <ul className="mt-3 space-y-2 text-sm text-ink2">
         <li>

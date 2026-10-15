@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HabitForm } from "./HabitForm";
 import { CategoryBadge } from "./CategorySettings";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
@@ -25,6 +25,17 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = active.find((view) => view.id === editingId) ?? archived.find((view) => view.id === editingId);
   const atCap = active.length >= MAX_ACTIVE_HABITS;
+  const formSectionRef = useRef<HTMLElement>(null);
+
+  // Entering edit mode brings the form to the person: on a phone the row
+  // tapped is far below the form, and without this the heading silently flips
+  // to "Edit habit" off-screen. DOM focus/scroll only — no state — so this
+  // effect cannot cascade.
+  useEffect(() => {
+    if (!editingId) return;
+    formSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    formSectionRef.current?.querySelector<HTMLInputElement>("#habit-name")?.focus({ preventScroll: true });
+  }, [editingId]);
 
   // Swaps a habit with its neighbour and persists the whole order. Top to
   // bottom here is the order on the Check-in tab, so "up" means "check it off
@@ -39,7 +50,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="new-habit-title">
+      <section aria-labelledby="new-habit-title" ref={formSectionRef}>
         <h2 id="new-habit-title" className="mb-3 text-lg font-semibold">
           {editing ? "Edit habit" : "Add a habit"}
         </h2>

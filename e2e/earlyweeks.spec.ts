@@ -9,7 +9,7 @@ import { addHabitViaUi, checkInTab, gotoApp, signUp } from "./helpers";
  * than explaining the model forever.
  */
 
-const REGION = "Habit counts weeks, not days";
+const REGION = "How the first weeks work";
 
 function primer(page: Page) {
   return page.getByRole("region", { name: REGION });
@@ -24,7 +24,7 @@ test.describe("the first-few-weeks primer", () => {
 
     const card = primer(page);
     await expect(card).toBeVisible();
-    await expect(card.getByText(/counts weeks, not days/i).first()).toBeVisible();
+    await expect(card.getByText(/How the first weeks work/i).first()).toBeVisible();
     await expect(card.getByText(/A weekly target is a weekly target/i)).toBeVisible();
 
     await card.getByRole("button", { name: "Got it" }).click();

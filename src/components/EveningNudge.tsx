@@ -15,7 +15,8 @@ export function EveningNudgeLine({ undoneCount }: { undoneCount: number }) {
   if (!visible) return null;
   return (
     <p role="status" className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink2">
-      Evening check — did you mean to skip?
+      Evening check — {undoneCount === 1 ? "1 habit is" : `${undoneCount} habits are`} still open this week, if
+      today feels like a day for {undoneCount === 1 ? "it" : "them"}.
     </p>
   );
 }

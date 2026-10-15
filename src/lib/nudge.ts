@@ -3,8 +3,9 @@
  *
  * There are no push notifications, emails, or Notification API calls anywhere
  * in this app. The single exception is an opt-in, inline evening line on the
- * check-in screen ("did you mean to skip?"), shown only after 6pm local time
- * when at least one habit is still undone. Default off, toggled in Manage.
+ * check-in screen (naming how many habits are still open, as an invitation),
+ * shown only after 6pm local time when at least one habit is still undone.
+ * Default off, toggled in Manage.
  */
 
 import { notifyStoredFlag } from "./storedFlag";

@@ -44,7 +44,8 @@ export function HistoryTable({
         smaller effort, and having an empty week. The current week is still open — it is not counted as a result. Tap
         any week to correct the days inside it.
       </p>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink3" aria-label="History legend">
+      {/* role="group": without it the aria-label is ignored by assistive tech. */}
+      <div role="group" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink3" aria-label="History legend">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
           Met target
