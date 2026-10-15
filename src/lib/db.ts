@@ -413,42 +413,56 @@ export async function insertHabit(
   },
   client?: Queryable,
 ): Promise<HabitRow> {
-  // Without a caller-supplied transaction the row and its first target version
-  // move together: a failure between the two would leave a habit with no bar
-  // for its own first week, violating the invariant just below.
-  if (!client) return withTransaction((tx) => insertHabit(userId, input, tx));
-  const sortOrder = input.sort_order ?? (await listHabits(userId)).length;
-  const row: HabitRow = {
-    id: randomUUID(),
-    user_id: userId,
-    name: input.name,
-    target_per_week: input.target_per_week,
-    colour: input.colour,
-    sort_order: sortOrder,
-    archived: false,
-    why: input.why?.trim().slice(0, 200) ?? "",
-    created_at: new Date().toISOString(),
+  // Row and first target version move together in one transaction when the
+  // caller did not supply one: a failure between them would leave a habit
+  // with no bar for its own first week. Everything inside runs on the SAME
+  // connection — no base-driver queries mid-transaction. PGlite wedges when a
+  // base query interleaves with an open transaction, so the sort-order count
+  // is inlined on `tx` rather than read through `listHabits`.
+  const run = async (tx: Queryable): Promise<HabitRow> => {
+    let sortOrder = input.sort_order;
+    if (sortOrder === undefined) {
+      const counted = await query<{ count: string }>(
+        "select count(*) as count from habits where user_id = $1",
+        [userId],
+        tx,
+      );
+      sortOrder = Number(counted[0]?.count ?? 0);
+    }
+    const row: HabitRow = {
+      id: randomUUID(),
+      user_id: userId,
+      name: input.name,
+      target_per_week: input.target_per_week,
+      colour: input.colour,
+      sort_order: sortOrder,
+      archived: false,
+      why: input.why?.trim().slice(0, 200) ?? "",
+      created_at: new Date().toISOString(),
+    };
+    const createdDay = input.createdDay ?? localDayOf(row.created_at);
+    await query(
+      "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [
+        row.id,
+        row.user_id,
+        row.name,
+        row.target_per_week,
+        row.colour,
+        row.sort_order,
+        row.archived,
+        row.why,
+        row.created_at,
+      ],
+      tx,
+    );
+    // Every habit has a target from the day it existed, so no historical week is
+    // ever left without a bar to be judged against.
+    await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, tx);
+    return row;
   };
-  const createdDay = input.createdDay ?? localDayOf(row.created_at);
-  await query(
-    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    [
-      row.id,
-      row.user_id,
-      row.name,
-      row.target_per_week,
-      row.colour,
-      row.sort_order,
-      row.archived,
-      row.why,
-      row.created_at,
-    ],
-    client,
-  );
-  // Every habit has a target from the day it existed, so no historical week is
-  // ever left without a bar to be judged against.
-  await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, client);
-  return row;
+  if (client) return run(client);
+  return withTransaction(run);
 }
 
 /** Returns the updated row, or undefined when the habit is not the caller's. */
