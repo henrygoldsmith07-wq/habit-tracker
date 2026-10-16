@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import type { HabitView } from "@/lib/data";
+import { describeRhythm } from "@/lib/schedule";
 
 /**
  * Everything the app knows about one habit, in three plain tiers.
@@ -46,6 +47,10 @@ export function HabitDetail({ view }: { view: HabitView }) {
                 ? "This is your usual pace."
                 : `Working at ${adaptive.floor} a week for now — the goal above is unchanged.`}
             </p>
+            {/* The rhythm is the person's own stated plan, shown next to the goal
+                so the difference between "when" and "how much" is never ambiguous. */}
+            <p className="mt-1 text-sm text-ink2">{describeRhythm(view.rhythm)}</p>
+            {effort(view) ? <p className="mt-0.5 text-sm text-ink3">{effort(view)}</p> : null}
           </section>
 
           {/* Tier 2 — recent pattern. */}
@@ -122,6 +127,23 @@ function typicalWeek(view: HabitView): string {
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/**
+ * The person's own description of the effort, when they gave one.
+ *
+ * Strictly a label — "about 20 minutes", "3 glasses". It is never compared to
+ * anything, because the app cannot know what a "glasses" contains and should
+ * not pretend to grade an amount.
+ */
+function effort(view: HabitView): string | null {
+  const { durationMinutes, targetQuantity, unitLabel } = view.rhythm;
+  const parts: string[] = [];
+  if (durationMinutes !== null) parts.push(`about ${durationMinutes} minutes`);
+  if (targetQuantity !== null && unitLabel) parts.push(`${targetQuantity} ${unitLabel}`);
+  else if (targetQuantity !== null) parts.push(`${targetQuantity} of whatever it is you are counting`);
+  if (parts.length === 0) return null;
+  return `You described it as ${parts.join(", ")}.`;
+}
 
 /** The weekday this habit lands on most, or a dash when no day leads. */
 function commonestDay(view: HabitView): string {

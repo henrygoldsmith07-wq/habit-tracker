@@ -28,8 +28,8 @@ export interface SyncAdapter {
   upsertCheckin(p: { habit_id: string; day: string; completed: boolean }): Promise<SyncError | null>;
   deleteCheckin(p: { habit_id: string; day: string }): Promise<SyncError | null>;
   /** Resolves to the server-assigned habit id once the row exists. */
-  insertHabit(p: { name: string; target_per_week: number; colour: string; sort_order: number }): Promise<{ id: string } | SyncError>;
-  updateHabit(p: { id: string; name: string; target_per_week: number; colour: string }): Promise<SyncError | null>;
+  insertHabit(p: { name: string; target_per_week: number; colour: string; sort_order: number; schedule?: unknown }): Promise<{ id: string } | SyncError>;
+  updateHabit(p: { id: string; name: string; target_per_week: number; colour: string; schedule?: unknown }): Promise<SyncError | null>;
   archiveHabit(p: { id: string; archived: boolean }): Promise<SyncError | null>;
   deleteHabit(p: { id: string }): Promise<SyncError | null>;
 }
@@ -68,7 +68,7 @@ async function apply(
       return { error: out ?? null };
     }
     case "update_habit": {
-      const p = item.payload as { id: string; name: string; target_per_week: number; colour: string };
+      const p = item.payload as { id: string; name: string; target_per_week: number; colour: string; schedule?: unknown };
       return { error: await adapter.updateHabit(p) };
     }
     case "archive_habit": {

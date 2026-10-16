@@ -64,6 +64,16 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
                     habit so the app always answers "what now?" — including when the
                     answer is that nothing more is needed. */}
                 <p className="mt-0.5 text-sm text-ink2">{nextStep(view.adaptive)}</p>
+                {/* Only for a habit whose days were named. A flexible habit has
+                    no planned days, so there is nothing here to report — and
+                    inventing "0 of 0 days left" would turn a habit into a
+                    to-do list, which is the thing this app exists not to be. */}
+                {view.plannedLeftThisWeek > 0 ? (
+                  <p className="mt-0.5 text-xs text-ink3">
+                    {view.plannedLeftThisWeek} of your planned days still to come this week. Any other
+                    day counts too.
+                  </p>
+                ) : null}
                 {adapting && view.adaptive.state === "recover" && view.adaptive.nextFloor !== null ? (
                   <p className="mt-0.5 text-xs text-ink3">
                     Next step back up: {view.adaptive.nextFloor} a week, then {view.adaptive.normalTarget}.

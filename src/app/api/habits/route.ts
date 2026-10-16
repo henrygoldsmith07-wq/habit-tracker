@@ -3,6 +3,7 @@ import { countActiveHabits, insertHabit, toClient } from "@/lib/db";
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate, localDayOf } from "@/lib/date";
+import { normaliseSchedule } from "@/lib/schedule";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
@@ -37,12 +38,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Rhythm: when the habit is expected. normaliseSchedule is the trust
+  // boundary — a hand-crafted body with interval_days: 0 or schedule_days: [99]
+  // degrades to the flexible weekly habit rather than being stored.
+  const schedule = normaliseSchedule(body.schedule);
+
   const habit = await insertHabit(user.id, {
     name,
     target_per_week: target as number,
     colour,
     sort_order: typeof body.sort_order === "number" && Number.isFinite(body.sort_order) ? (body.sort_order as number) : undefined,
     createdDay,
+    schedule,
   });
   return NextResponse.json(toClient(habit), { status: 201 });
 }

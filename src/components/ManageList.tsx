@@ -5,6 +5,7 @@ import { HabitForm } from "./HabitForm";
 import { CategoryBadge } from "./CategorySettings";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import type { HabitInput, HabitView } from "@/lib/data";
+import type { WeekStart } from "@/lib/date";
 
 interface ManageListProps {
   active: readonly HabitView[];
@@ -13,9 +14,11 @@ interface ManageListProps {
   updateHabit: (id: string, input: HabitInput) => Promise<void>;
   setArchived: (id: string, archived: boolean) => Promise<void>;
   removeHabit: (id: string) => Promise<void>;
+  /** The person's week boundary, passed through to the form's hint copy. */
+  weekStart: WeekStart;
 }
 
-export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit }: ManageListProps) {
+export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit, weekStart }: ManageListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = active.find((view) => view.id === editingId) ?? archived.find((view) => view.id === editingId);
   const atCap = active.length >= MAX_ACTIVE_HABITS;
@@ -34,7 +37,19 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
         ) : null}
         <HabitForm
           key={editing?.id ?? "new"}
-          initial={editing ? { name: editing.name, targetPerWeek: editing.targetPerWeek, colour: editing.colour } : undefined}
+          weekStart={weekStart}
+          initial={
+            editing
+              ? {
+                  name: editing.name,
+                  targetPerWeek: editing.targetPerWeek,
+                  colour: editing.colour,
+                  // The habit's own rhythm, so editing shows what it actually is
+                  // rather than resetting to the flexible default.
+                  schedule: editing.rhythm,
+                }
+              : undefined
+          }
           submitLabel={editing ? "Save changes" : "Add habit"}
           onSubmit={(input) => {
             if (editing) void updateHabit(editing.id, input);

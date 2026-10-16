@@ -23,6 +23,9 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { localDayOf } from "./date";
+import { DEFAULT_SCHEDULE, type HabitSchedule } from "./schedule";
+import { scheduleToRow } from "./scheduleRow";
+import type { DbHabit } from "./types";
 import type { PauseInterval } from "./pauses";
 import type { TargetVersion } from "./targets";
 
@@ -33,16 +36,21 @@ export interface UserRow {
   created_at: string;
 }
 
-export interface HabitRow {
-  id: string;
-  user_id: string;
-  name: string;
-  target_per_week: number;
-  colour: string;
-  sort_order: number;
-  archived: boolean;
-  created_at: string;
-}
+/**
+ * A habit as the database returns it.
+ *
+ * Named for the code that reads rows, and a single definition rather than a
+ * parallel copy of DbHabit — the two drifted the moment scheduling added
+ * columns, which is exactly the kind of duplication that makes a schema change
+ * look like it touches more files than it should.
+ *
+ * The rhythm columns are optional because there are genuinely rows without
+ * them: habits written before migration 0003, and local mirrors cached by an
+ * older build. Every read path goes through `scheduleFromRow`, which treats an
+ * absent value as the flexible weekly habit that every pre-migration habit
+ * actually was — so "missing" is a state the app handles rather than a bug.
+ */
+export type HabitRow = DbHabit;
 
 export interface CheckinRow {
   id: string;
@@ -146,6 +154,17 @@ const SCHEMA = `
     primary key (habit_id, start_day)
   );
   create index if not exists habit_pauses_habit_idx on habit_pauses (habit_id, start_day);
+  -- Scheduling rhythm (migration 0003). Additive and defaulted to the flexible
+  -- weekly behaviour, so a habit that predates this is unchanged. See
+  -- src/lib/schedule.ts: a rhythm says when a habit is expected and never what
+  -- counts as success, so target_per_week stays the only bar.
+  alter table habits add column if not exists schedule_kind text not null default 'weekly';
+  alter table habits add column if not exists schedule_days integer[] not null default '{}';
+  alter table habits add column if not exists interval_days integer;
+  alter table habits add column if not exists duration_minutes integer;
+  alter table habits add column if not exists target_quantity integer;
+  alter table habits add column if not exists unit_label text;
+  alter table habits add column if not exists preferred_time text;
 `;
 
 interface Driver extends Queryable {
@@ -359,10 +378,14 @@ export async function insertHabit(
      * a server in UTC would otherwise stamp the wrong one.
      */
     createdDay?: string;
+    /** Rhythm: when this habit is expected. Never affects target_per_week. */
+    schedule?: HabitSchedule;
   },
   client?: Queryable,
 ): Promise<HabitRow> {
   const sortOrder = input.sort_order ?? (await listHabits(userId)).length;
+  const created_at = new Date().toISOString();
+  const rhythm = input.schedule ?? DEFAULT_SCHEDULE;
   const row: HabitRow = {
     id: randomUUID(),
     user_id: userId,
@@ -371,11 +394,14 @@ export async function insertHabit(
     colour: input.colour,
     sort_order: sortOrder,
     archived: false,
-    created_at: new Date().toISOString(),
+    created_at,
+    ...scheduleToRow(rhythm),
   };
-  const createdDay = input.createdDay ?? localDayOf(row.created_at);
+  const createdDay = input.createdDay ?? localDayOf(created_at);
   await query(
-    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+    `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at,
+       schedule_kind, schedule_days, interval_days, duration_minutes, target_quantity, unit_label, preferred_time)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
       row.id,
       row.user_id,
@@ -385,6 +411,10 @@ export async function insertHabit(
       row.sort_order,
       row.archived,
       row.created_at,
+      // Same order as SCHEDULE_COLUMNS above, which is the order
+      // scheduleToRow returns. tests/scheduling-ui.test.ts pins all three
+      // together, so a column added in the wrong place fails loudly.
+      ...Object.values(scheduleToRow(rhythm)),
     ],
     client,
   );
@@ -400,30 +430,77 @@ export async function updateHabit(
   habitId: string,
   fields: Partial<
     Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived">
-  >,
+  > & { schedule?: HabitSchedule },
   options: { effectiveDay?: string; client?: Queryable } = {},
 ): Promise<HabitRow | undefined> {
   const client = options.client;
-  const rows = await query<HabitRow>(
-    `update habits set
-       name = coalesce($3, name),
-       target_per_week = coalesce($4, target_per_week),
-       colour = coalesce($5, colour),
-       sort_order = coalesce($6, sort_order),
-       archived = coalesce($7, archived)
-     where id = $1 and user_id = $2
-     returning *`,
-    [
-      habitId,
-      userId,
-      fields.name ?? null,
-      fields.target_per_week ?? null,
-      fields.colour ?? null,
-      fields.sort_order ?? null,
-      fields.archived ?? null,
-    ],
-    client,
-  );
+
+  /**
+   * The scalar columns use `coalesce`, so a caller that omits one leaves it
+   * unchanged — for these, null means "not supplied", and no caller ever sets
+   * one to null deliberately.
+   *
+   * The rhythm is the exception and is assigned directly, never coalesced:
+   * `coalesce($n, interval_days)` cannot express "clear this", because null is
+   * how the caller says *clear* and also how the database says *unchanged*. So
+   * whenever a schedule is supplied, all seven columns are written as one unit,
+   * and switching a habit from an interval back to a flexible week cannot leave
+   * a stale interval in the row for the next read to pick up.
+   *
+   * Both statements are literal. An earlier version built the SET list from
+   * `${column} = $n` fragments; that is parameterised, so it was not
+   * injectable, but it broke the rule this repo's own security audit asserts —
+   * that SQL in db.ts is never assembled from interpolated fragments. Two
+   * explicit statements are the fix that keeps that rule absolute.
+   */
+  const scalars = [
+    fields.name ?? null,
+    fields.target_per_week ?? null,
+    fields.colour ?? null,
+    fields.sort_order ?? null,
+    fields.archived ?? null,
+  ];
+
+  const rows = fields.schedule
+    ? await query<HabitRow>(
+        `update habits set
+           name = coalesce($3, name),
+           target_per_week = coalesce($4, target_per_week),
+           colour = coalesce($5, colour),
+           sort_order = coalesce($6, sort_order),
+           archived = coalesce($7, archived),
+           schedule_kind = $8,
+           schedule_days = $9,
+           interval_days = $10,
+           duration_minutes = $11,
+           target_quantity = $12,
+           unit_label = $13,
+           preferred_time = $14
+         where id = $1 and user_id = $2
+         returning *`,
+        [habitId, userId, ...scalars, ...Object.values(scheduleToRow(fields.schedule))],
+        client,
+      )
+    : scalars.some((value) => value !== null)
+      ? await query<HabitRow>(
+          `update habits set
+             name = coalesce($3, name),
+             target_per_week = coalesce($4, target_per_week),
+             colour = coalesce($5, colour),
+             sort_order = coalesce($6, sort_order),
+             archived = coalesce($7, archived)
+           where id = $1 and user_id = $2
+           returning *`,
+          [habitId, userId, ...scalars],
+          client,
+        )
+      : // Nothing to change: still return the row so the caller gets current state.
+        await query<HabitRow>(
+          "select * from habits where id = $1 and user_id = $2",
+          [habitId, userId],
+          client,
+        );
+
   const updated = rows[0];
   if (!updated) return undefined;
 
@@ -565,12 +642,26 @@ async function insertHabitRow(
     created_at: string;
     targets?: TargetVersion[];
     pauses?: PauseInterval[];
+    /** Rhythm restored from the export. Absent in older files means flexible. */
+    schedule?: HabitSchedule;
   },
   client?: Queryable,
 ): Promise<void> {
   await query(
-    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
-    [row.id, userId, row.name, row.target_per_week, row.colour, row.sort_order, row.archived, row.created_at],
+    `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at,
+       schedule_kind, schedule_days, interval_days, duration_minutes, target_quantity, unit_label, preferred_time)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    [
+      row.id,
+      userId,
+      row.name,
+      row.target_per_week,
+      row.colour,
+      row.sort_order,
+      row.archived,
+      row.created_at,
+      ...Object.values(scheduleToRow(row.schedule ?? DEFAULT_SCHEDULE)),
+    ],
     client,
   );
 }

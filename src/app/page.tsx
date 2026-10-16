@@ -129,7 +129,7 @@ export default function Home() {
                 >
                   ← Back to check-in
                 </button>
-                <ManageList active={active} archived={archived} addHabit={data.addHabit} updateHabit={data.updateHabit} setArchived={data.setArchived} removeHabit={data.removeHabit} />
+                <ManageList active={active} archived={archived} addHabit={data.addHabit} updateHabit={data.updateHabit} setArchived={data.setArchived} removeHabit={data.removeHabit} weekStart={data.weekStart} />
                 <ExportImport exportData={data.exportData} importData={data.importData} />
                 <EveningNudgeSettings />
                 <PulseSettings enabled={data.pulseOptIn} onChange={data.setPulseOptIn} />

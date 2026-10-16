@@ -10,6 +10,7 @@ import {
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate, localDayOf } from "@/lib/date";
+import { normaliseSchedule } from "@/lib/schedule";
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
@@ -67,6 +68,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   if (body.sort_order !== undefined && typeof body.sort_order === "number" && Number.isFinite(body.sort_order)) {
     fields.sort_order = body.sort_order;
+  }
+  if (body.schedule !== undefined) {
+    // The whole rhythm is replaced, not merged: a request that sends a
+    // specific_days schedule must be able to clear an interval in the same
+    // breath, which a per-field merge could not express.
+    fields.schedule = normaliseSchedule(body.schedule);
   }
 
   // Restoring counts as adding: an archived habit re-entering the active set

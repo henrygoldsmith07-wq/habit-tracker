@@ -16,6 +16,8 @@ import { DEFAULT_WEEK_START, msUntilNextLocalMidnight, todayISO, toWeekStart, ty
 import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
 import type { TargetVersion } from "./targets";
+import { normaliseSchedule, type HabitSchedule } from "./schedule";
+import { scheduleToRow } from "./scheduleRow";
 import {
   buildLocalMirror,
   clearLocalMirror,
@@ -55,6 +57,12 @@ export interface HabitInput {
   name: string;
   targetPerWeek: number;
   colour: string;
+  /**
+   * When the habit is expected. Optional so every existing caller — and the
+   * offline queue's older payloads — keeps working; absent means the flexible
+   * weekly habit that was the only shape before.
+   */
+  schedule?: HabitSchedule;
 }
 
 /** Persisted data changed on this tab: bump the heartbeat other tabs listen for. */
@@ -194,6 +202,9 @@ export function useHabitData() {
           name: p.name,
           target_per_week: p.target_per_week,
           colour: p.colour,
+          // Present on writes made by current builds, absent on older queued
+          // ones — the route treats an absent schedule as "leave it alone".
+          ...(p.schedule !== undefined ? { schedule: p.schedule } : {}),
           // The target change is dated from the client's own calendar, so the
           // server records a version that starts on the day the person made it.
           effective_day: todayRef.current,
@@ -386,7 +397,15 @@ export function useHabitData() {
         setError(`Active habit limit (${MAX_ACTIVE_HABITS}) reached — archive one to make room.`);
         return;
       }
-      const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 };
+      const payload = {
+        name: trimmed,
+        target_per_week: input.targetPerWeek,
+        colour: input.colour,
+        sort_order: habits?.length ?? 0,
+        // Normalised before it leaves the tab, so the offline queue and the
+        // online request cannot disagree about what was stored.
+        schedule: normaliseSchedule(input.schedule),
+      };
       if (!isOnline()) {
         // The placeholder id is minted first and recorded *inside* the queued
         // insert. Replay needs it to rewrite the check-ins, renames and deletes
@@ -397,7 +416,8 @@ export function useHabitData() {
         markChanged();
         setQueueSize(readQueue().length);
         setNotice("Offline — habit queued and will sync when reconnected.");
-        // Optimistic placeholder
+        // Optimistic placeholder. The rhythm rides along so an offline habit
+        // renders on the intended days before it has ever reached a server.
         const temp: DbHabit = {
           id: tempId,
           user_id: "pending",
@@ -407,6 +427,7 @@ export function useHabitData() {
           sort_order: habits?.length ?? 0,
           archived: false,
           created_at: new Date().toISOString(),
+          ...scheduleToRow(payload.schedule),
         };
         setHabits((c) => [...(c ?? []), temp]);
         return;
@@ -436,17 +457,21 @@ export function useHabitData() {
       setError("Name required");
       return;
     }
+    // Normalised once, used on every path below — offline queue, optimistic
+    // row, and online PATCH must agree on the rhythm or the update silently
+    // drops it on exactly one of them.
+    const schedule = normaliseSchedule(input.schedule);
     if (!isOnline()) {
-      enqueue({ kind: "update_habit", payload: { id, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } });
+      enqueue({ kind: "update_habit", payload: { id, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, schedule } });
       markChanged();
       setQueueSize(readQueue().length);
-      setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } : h)));
+      setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, ...scheduleToRow(schedule) } : h)));
       setNotice("Offline — update queued.");
       return;
     }
     const res = await api<DbHabit>(`/api/habits/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour }),
+      body: JSON.stringify({ name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, schedule }),
     });
     if (!res.ok) {
       setError(res.message);
