@@ -81,6 +81,16 @@ export function addDays(iso: string, n: number): string {
 }
 
 /**
+ * Whole days from `from` to `to`; negative when `to` comes first.
+ *
+ * The UTC-anchor difference is exact whole-day arithmetic, so it is immune to
+ * DST the same way `addDays` is, and the inputs stay calendar labels.
+ */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((utcAnchor(to) - utcAnchor(from)) / MS_PER_DAY);
+}
+
+/**
  * Which weekday a week starts on, as a JS day index (0 = Sunday).
  *
  * Sunday-start is the historical default and stays the default: changing it

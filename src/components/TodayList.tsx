@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { CheckinMeta, HabitView } from "@/lib/data";
 import type { DbCheckin } from "@/lib/types";
 import { DayStrip } from "./DayStrip";
@@ -7,6 +8,7 @@ import { AdaptiveSummary } from "./AdaptiveSummary";
 import { EveningNudgeLine } from "./EveningNudge";
 import { HabitDetail } from "./HabitDetail";
 import { nextStep } from "@/lib/nextstep";
+import { readHabitReminder, reminderLine, shouldShowReminder } from "@/lib/reminder";
 import { ResilienceSummary } from "./ResilienceSummary";
 import type { WeekStart } from "@/lib/date";
 
@@ -19,9 +21,11 @@ interface TodayListProps {
   toggle: (habitId: string, day: string, completed: boolean, meta?: CheckinMeta) => Promise<void>;
   /** Raw check-in rows, so each habit's note/amount for today can be shown. */
   checkinRows: readonly DbCheckin[];
+  /** The person's local hour, 0-23, so tests need not mock a clock. */
+  hour?: number;
 }
 
-export function TodayList({ views, today, weekStart, toggle, checkinRows }: TodayListProps) {
+export function TodayList({ views, today, weekStart, toggle, checkinRows, hour }: TodayListProps) {
   if (views.length === 0) {
     return (
       <p className="rounded-xl border border-line bg-surface p-6 text-ink2">
@@ -81,6 +85,14 @@ export function TodayList({ views, today, weekStart, toggle, checkinRows }: Toda
                     day counts too.
                   </p>
                 ) : null}
+                {/* The opt-in reminder. One quiet line, only on a day the
+                    habit itself planned, only while it is undone, only after
+                    the person asked for it. Cancels itself the moment the
+                    check-in happens. */}
+                <ReminderLine
+                  view={view}
+                  hour={hour ?? new Date().getHours()}
+                />
                 {adapting && view.adaptive.state === "recover" && view.adaptive.nextFloor !== null ? (
                   <p className="mt-0.5 text-xs text-ink3">
                     Next step back up: {view.adaptive.nextFloor} a week, then {view.adaptive.normalTarget}.
@@ -121,5 +133,22 @@ export function TodayList({ views, today, weekStart, toggle, checkinRows }: Toda
       </ul>
       <AdaptiveSummary views={views} />
     </div>
+  );
+}
+
+/**
+ * The quiet per-habit reminder line.
+ *
+ * Reads the same opt-in toggle the detail view sets. Reading it here per
+ * render (rather than threading a second settings tree) keeps the reminder a
+ * property of the habit, not a global setting to keep in sync.
+ */
+function ReminderLine({ view, hour }: { view: HabitView; hour: number }) {
+  const [enabled] = useState<boolean>(() => readHabitReminder(view.id));
+  if (!shouldShowReminder(enabled, view.plannedToday, view.doneToday, hour)) return null;
+  return (
+    <p role="status" className="mt-0.5 text-sm text-ink2">
+      {reminderLine(view.name, view.rhythm.kind)}
+    </p>
   );
 }

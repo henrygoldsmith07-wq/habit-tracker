@@ -7,6 +7,7 @@ import { HabitTimeline } from "./HabitTimeline";
 import { CheckinNoteEditor } from "./CheckinNoteEditor";
 import { amountTrendSentence, formatAmount } from "@/lib/amounts";
 import { addDays, loggableDaysOfWeek, monthDayLabel, weekdayOf, WEEKDAY_NAMES, type WeekStart } from "@/lib/date";
+import { readHabitReminder, reminderOfferable, writeHabitReminder } from "@/lib/reminder";
 import { describeRhythm } from "@/lib/schedule";
 
 /**
@@ -43,6 +44,7 @@ export function HabitDetail({
 }) {
   const [open, setOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState(today);
+  const [reminderOn, setReminderOn] = useState<boolean>(() => readHabitReminder(view.id));
   const panelId = useId();
   const { reading, resilience, adaptive } = view;
 
@@ -114,7 +116,7 @@ export function HabitDetail({
                       type="button"
                       aria-pressed={selected}
                       aria-label={`Log detail for ${name} ${candidate}${candidate === today ? " (today)" : ""}`}
-                      title={`${name}${candidate === today ? " — today" : ""}${hasMeta ? " — has a note" : ""}`}
+                      title={`${name}${candidate === today ? " â€” today" : ""}${hasMeta ? " â€” has a note" : ""}`}
                       onClick={() => setSelectedDay(candidate)}
                       className={`h-7 rounded-md border px-1.5 text-[0.65rem] font-medium transition-colors ${
                         selected
@@ -141,6 +143,26 @@ export function HabitDetail({
                 onSave={(meta) => onSaveMetaFor(day, meta)}
               />
             </div>
+            {/* Offered only for a habit that named its days: a flexible habit
+                has no "planned today" to be true, so there is nothing to remind
+                about. It stays quiet rather than pretending to a schedule. */}
+            {/* Offered only for a habit that named its days: a flexible habit
+                has no "planned today" to be true, so there is nothing to remind
+                about. It stays quiet rather than pretending to a schedule. */}
+            {reminderOfferable(view.rhythm) ? (
+              <label className="mt-2 flex items-center gap-2 text-sm text-ink2">
+                <input
+                  type="checkbox"
+                  checked={reminderOn}
+                  onChange={(event) => {
+                    setReminderOn(event.target.checked);
+                    writeHabitReminder(view.id, event.target.checked);
+                  }}
+                  className="h-4 w-4 rounded border-line text-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                />
+                Show a quiet line on planned days
+              </label>
+            ) : null}
           </section>
 
           {/* Tier 2 — recent pattern. */}

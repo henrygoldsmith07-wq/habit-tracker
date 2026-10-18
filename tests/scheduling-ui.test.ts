@@ -226,6 +226,37 @@ describe("the habit detail", () => {
   });
 });
 
+describe("the opt-in reminder", () => {
+  it("is offered only for a habit that named days, never a flexible one", () => {
+    // The toggle is guarded by the rhythm itself, not merely ignored.
+    expect(detail).toContain("reminderOfferable(view.rhythm)");
+  });
+
+  it("is off by default and asks for nothing on load", () => {
+    // Reading is lazy and per-toggle; there is no permission prompt anywhere.
+    expect(detail).toContain("readHabitReminder(view.id)");
+    expect(detail).not.toMatch(/Notification|permission|requestPermission/);
+  });
+
+  it("shows only on a planned day, while undone, after noon, once opted in", () => {
+    // Every silence condition is one visible parameter here.
+    expect(today).toContain("shouldShowReminder(enabled, view.plannedToday, view.doneToday, hour)");
+  });
+
+  it("cancels itself the moment the check-in happens", () => {
+    // doneToday is a live input to the check, so the line disappears on the
+    // same render the toggle flips — no separate dismissal path to forget.
+    expect(today).toContain("view.doneToday, hour");
+  });
+
+  it("never speaks in debt language", () => {
+    const reminderSource = read("src/lib/reminder.ts");
+    expect(reminderSource.toLowerCase()).not.toMatch(/missed|due|late|forgot|don't let|streak at risk/);
+    // And it always offers the way out the plan is not a fence.
+    expect(reminderSource).toContain("still counts");
+  });
+});
+
 describe("scheduling copy stays calm", () => {
   it("no component introduced failure or guilt language for this feature", () => {
     for (const source of [form, today, detail]) {

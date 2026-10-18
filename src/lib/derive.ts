@@ -24,6 +24,7 @@ import { scheduleFromRow } from "./scheduleRow";
 import { weekCounts, weeklyStreak } from "./streaks";
 import { scheduleOf, targetForWeek, targetOn, hasTargetFrom, type TargetSchedule, type TargetVersion } from "./targets";
 import type { DbHabit } from "./types";
+import { isPlannedToday } from "./reminder";
 
 /** How many past weeks the history table and resilience record cover. */
 export const HISTORY_WEEKS = 8;
@@ -84,6 +85,14 @@ export interface HabitView {
    * a habit. It only appears when the person actually named days.
    */
   plannedLeftThisWeek: number;
+  /**
+   * Whether today is one of the days this habit planned for itself.
+   *
+   * False for a flexible habit by construction. This is what the opt-in
+   * reminder reads: a reminder may only ever speak on a day the person
+   * themselves said this habit happens.
+   */
+  plannedToday: boolean;
 }
 
 export interface DeriveInput {
@@ -147,6 +156,10 @@ export function deriveViews(input: DeriveInput): HabitView[] {
     // past — a planned Tuesday is not "left" once Tuesday has passed.
     const plannedLeftThisWeek = plannedDaysInWeek(rhythm, startOfWeek(today, weekStart), createdDay)
       .filter((day) => day >= today && !completedDays.has(day)).length;
+    // Whether today is one of this habit's own planned days. The reminder
+    // reads this, and nothing else, so it can never speak for a habit that
+    // did not name today in the first place.
+    const plannedToday = isPlannedToday(rhythm, today, createdDay);
 
     return {
       id: habit.id,
@@ -157,6 +170,7 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       targetSchedule,
       rhythm,
       plannedLeftThisWeek,
+      plannedToday,
       pauses,
       sortOrder: habit.sort_order,
       archived: Boolean(habit.archived),
