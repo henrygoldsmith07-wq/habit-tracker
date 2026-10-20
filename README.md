@@ -314,6 +314,35 @@ Full boundary, including the guarantees table and the env vars
 (`CLASSIFIER_API_KEY`, `CLASSIFIER_TIER`, …), is in
 [`docs/CLASSIFIER.md`](docs/CLASSIFIER.md).
 
+## Security headers
+
+The app sends an **enforcing** Content-Security-Policy, not a report-only one.
+A report-only policy enforces nothing, so it was retired.
+
+Because Next.js bootstraps the page with inline scripts, the policy needs a
+**per-request nonce**: `src/proxy.ts` generates one per request, and Next.js
+attaches it to its own framework scripts automatically. The result is that
+`script-src` can be strict — no blanket `'unsafe-inline'`, and no
+`'unsafe-eval'` in production — while injected scripts still cannot run. The
+route renders per request (`await connection()` in the root layout) so the
+nonce is always available to apply.
+
+The policy is strict where injection matters and deliberately permissive where
+the product genuinely needs it: `style-src` allows inline styles, because a
+habit's colour and its weekly progress bar are set through inline style
+attributes, and the offline fallback page carries its own stylesheet. CSS
+injection is a far milder concern than script injection.
+
+`object-src 'none'`, `base-uri 'self'`, `form-action 'self'` and
+`frame-ancestors 'none'` close off whole classes of attack outright. The
+service worker is deliberately **excluded** from the policy: a worker's script
+is evaluated under the CSP of the response that delivered it, so a
+nonce-bearing policy would block the worker itself.
+
+Alongside it: `Strict-Transport-Security`, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and
+`X-DNS-Prefetch-Control`.
+
 ## Tests
 
 ```bash

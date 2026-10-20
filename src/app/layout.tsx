@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { THEME_INIT_SCRIPT } from "@/lib/themeScript";
@@ -37,11 +38,17 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // The page is rendered per request so that Next.js can attach the
+  // per-request CSP nonce to its framework scripts (see `src/proxy.ts`).
+  // A prerendered page has no request to read the nonce from, and would be
+  // served without it — which the enforcing policy would then block.
+  await connection();
+
   return (
     <html
       lang="en"
