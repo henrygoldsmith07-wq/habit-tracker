@@ -63,6 +63,25 @@ test.describe("content security policy", () => {
     expect(violations, `CSP violations:\n${violations.join("\n")}`).toEqual([]);
   });
 
+  test("the app's own inline script carries the response's nonce", async ({ page }) => {
+    // Next.js nonces the scripts it renders itself, but not the ones the app
+    // writes - and the theme bootstrap is the app's own inline script. Without
+    // a nonce the enforcing policy blocks it, and the no-flash theme simply
+    // stops happening with nothing on the page to show for it.
+    const response = await page.goto("/");
+    const policyNonce = response?.headers()["content-security-policy"]?.match(/'nonce-([^']+)'/)?.[1];
+    expect(policyNonce, "the response must carry a nonce").toBeTruthy();
+
+    // `script.nonce` is the IDL property: browsers hide the content attribute
+    // after parsing, but the value the browser actually checks is still here.
+    const scriptNonce = await page.evaluate(() => {
+      const script = document.getElementById("theme-init");
+      return (script as HTMLScriptElement | null)?.nonce ?? "";
+    });
+    expect(scriptNonce, "the theme bootstrap must carry a nonce").toBeTruthy();
+    expect(scriptNonce, "the script's nonce must be the response's nonce").toBe(policyNonce);
+  });
+
   test("transport security headers are present", async ({ page }) => {
     const headers = (await page.goto("/"))?.headers() ?? {};
     expect(headers["strict-transport-security"]).toContain("max-age=");
