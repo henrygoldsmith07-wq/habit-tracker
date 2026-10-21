@@ -18,6 +18,41 @@ export interface AuthState {
   loading: boolean;
 }
 
+/**
+ * The one place the session is read, and the only caller of `/api/me`.
+ *
+ * Two components used to fetch it independently: the auth hook on mount, and
+ * the sync engine before replaying a queue. That is two round-trips for one
+ * fact, two places that could disagree about what "logged in" means, and two
+ * places to forget that the cookie is httpOnly and therefore the only way to
+ * know. Concurrent callers share a single in-flight request instead.
+ */
+let inFlight: Promise<AuthUser | null> | null = null;
+
+export function fetchMe(): Promise<AuthUser | null> {
+  if (inFlight) return inFlight;
+  inFlight = (async () => {
+    try {
+      const res = await fetch("/api/me");
+      if (!res.ok) return null;
+      const body = (await res.json()) as { user: AuthUser | null };
+      return body.user ?? null;
+    } catch {
+      // Offline or the server is unreachable. Null means "cannot confirm a
+      // session", which is the safe reading for both callers.
+      return null;
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}
+
+/** True when a live session exists. Never throws. */
+export async function sessionAlive(): Promise<boolean> {
+  return (await fetchMe()) !== null;
+}
+
 export function useAuth(): AuthState & {
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -25,32 +60,23 @@ export function useAuth(): AuthState & {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
-    try {
-      const res = await fetch("/api/me");
-      setUser(res.ok ? ((await res.json()) as { user: AuthUser }).user : null);
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
+  const load = useCallback(async () => {
+    const me = await fetchMe();
+    setUser(me);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-    fetch("/api/me")
-      .then(async (res) => {
-        if (!mounted) return;
-        setUser(res.ok ? ((await res.json()) as { user: AuthUser }).user : null);
-      })
-      .catch(() => {
-        if (mounted) setUser(null);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+    // `cancelled` guards the state update only; the shared request itself is
+    // not abortable, and aborting it would cancel another component's read too.
+    let cancelled = false;
+    void fetchMe().then((me) => {
+      if (cancelled) return;
+      setUser(me);
+      setLoading(false);
+    });
     return () => {
-      mounted = false;
+      cancelled = true;
     };
   }, []);
 
@@ -64,7 +90,7 @@ export function useAuth(): AuthState & {
     setUser(null);
   }, []);
 
-  return { user, loading, refresh, signOut };
+  return { user, loading, refresh: load, signOut };
 }
 
 export async function signIn(email: string, password: string): Promise<{ error?: string }> {

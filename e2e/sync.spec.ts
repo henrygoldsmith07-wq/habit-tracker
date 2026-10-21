@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { gotoApp, signUp } from "./helpers";
+import { checkInTab, gotoApp, signUp } from "./helpers";
 
 test.describe("offline replay", () => {
   test("a toggle made offline queues, then replays on reconnect without loss", async ({ page }, testInfo) => {
@@ -7,12 +7,12 @@ test.describe("offline replay", () => {
     await signUp(page);
     await gotoApp(page);
     // Seed one habit through the real Manage flow.
-    await page.getByRole("button", { name: "Manage" }).click();
+    await page.getByRole("button", { name: "Manage habits & settings" }).click();
     await page.locator("#habit-name").fill("Run");
     await page.getByRole("button", { name: "Add habit" }).click();
     await expect(page.getByText("Run")).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole("button", { name: "Today" }).click();
+    await checkInTab(page).click();
     await page.context().setOffline(true);
     await page.getByRole("button", { name: /Mark done today: Run/ }).click();
     await expect(page.getByRole("status").filter({ hasText: /queued/i }).first()).toBeVisible();
@@ -23,6 +23,36 @@ test.describe("offline replay", () => {
     await expect(undo).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
     // The stale offline notice must clear once its situation resolves.
     await expect(page.getByRole("status").filter({ hasText: /queued/i })).toHaveCount(0);
+  });
+
+  test("a reason edited offline replays without loss", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "network simulation runs once");
+    await signUp(page);
+    await gotoApp(page);
+    await page.getByRole("button", { name: "Manage habits & settings" }).click();
+    await page.locator("#habit-name").fill("Read");
+    await page.getByLabel(/Why does this matter/).fill("original reason");
+    await page.getByRole("button", { name: "Add habit" }).click();
+    await expect(page.getByText("Read", { exact: true })).toBeVisible({ timeout: 15_000 });
+
+    // Rewrite the reason with no connection: the edit must queue, and the
+    // replay must carry it — an earlier build dropped `why` on replay, so the
+    // offline edit silently vanished the moment the queue drained.
+    await page.context().setOffline(true);
+    await page.getByRole("button", { name: "Edit" }).first().click();
+    await page.getByLabel(/Why does this matter/).fill("edited while offline");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status").filter({ hasText: /queued/i }).first()).toBeVisible();
+
+    await page.context().setOffline(false);
+    await expect(page.getByRole("status").filter({ hasText: /queued/i })).toHaveCount(0, { timeout: 15_000 });
+
+    // A full reload proves the replayed value reached the database.
+    await page.reload();
+    await gotoApp(page);
+    await page.getByRole("button", { name: "Manage habits & settings" }).click();
+    await page.getByRole("button", { name: "Edit" }).first().click();
+    await expect(page.getByLabel(/Why does this matter/)).toHaveValue("edited while offline");
   });
 });
 
@@ -39,11 +69,11 @@ test.describe("multi-tab consistency", () => {
     // One account, two tabs: signup sets a context-wide session cookie.
     await signUp(pageA);
     await gotoApp(pageA);
-    await pageA.getByRole("button", { name: "Manage" }).click();
+    await pageA.getByRole("button", { name: "Manage habits & settings" }).click();
     await pageA.locator("#habit-name").fill("Read 20 pages");
     await pageA.getByRole("button", { name: "Add habit" }).click();
     await expect(pageA.getByText("Read 20 pages")).toBeVisible({ timeout: 15_000 });
-    await pageA.getByRole("button", { name: "Today" }).click();
+    await checkInTab(pageA).click();
 
     const pageB = await context.newPage();
     await gotoApp(pageB);

@@ -11,10 +11,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { adaptivePlan, type AdaptivePlan } from "./adaptive";
-import { msUntilNextLocalMidnight, todayISO } from "./date";
-import { resilienceProfile, type ResilienceProfile } from "./resilience";
-import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "./streaks";
+import { sessionAlive } from "./auth";
+import { DEFAULT_WEEK_START, msUntilNextLocalMidnight, todayISO, toWeekStart, type WeekStart } from "./date";
+import { MAX_ACTIVE_HABITS } from "./limits";
+import type { PauseInterval } from "./pauses";
+import type { TargetVersion } from "./targets";
 import {
   buildLocalMirror,
   clearLocalMirror,
@@ -23,90 +24,61 @@ import {
   writePulseOptIn,
 } from "./mirror";
 import {
+  CACHE,
   DATA_CHANGED_KEY,
   dropQueuedForCheckin,
   dropQueuedForHabit,
   enqueue,
   notifyDataChanged,
   readQueue,
-} from "./storage";import { runSyncQueue, type SyncAdapter, type SyncError } from "./sync";
+} from "./storage";
+import { runSyncQueue, type SyncAdapter, type SyncError } from "./sync";
 import { buildExport, exportableRows, parseImportJSON } from "./exportImport";
-import type { DbCheckin, DbHabit } from "./types";
+import type { DbCheckin, DbHabit, DbHabitExport } from "./types";
+import { api, isOnline, isPermanentHttpError } from "./apiClient";
+import { deriveViews, type HabitView } from "./derive";
 
-export const HISTORY_WEEKS = 8;
+// The derivation itself, and the shape it produces, live in ./derive so the
+// rules that decide what a week means are testable without React. Re-exported
+// here because every component already imports them from this module.
+export { HISTORY_WEEKS, type HabitView } from "./derive";
 
-export interface HabitView {
-  id: string;
-  name: string;
-  colour: string;
-  targetPerWeek: number;
-  sortOrder: number;
-  archived: boolean;
-  createdAt: string;
-  completedDays: Set<string>;
-  doneToday: boolean;
-  streak: number;
-  best: number;
-  weekStreak: number;
-  bestWeekStreak: number;
-  weekCount: number;
-  rate7: number;
-  weeks: { weekStart: string; count: number }[];
-  /** Derived temporary minimum; targetPerWeek remains the long-term target. */
-  adaptive: AdaptivePlan;
-  /** Derived continuity record; never changes the long-term target. */
-  resilience: ResilienceProfile;
+/** What `/api/data` returns in one roundtrip. */
+interface HabitDataPayload {
+  habits: DbHabit[];
+  checkins: DbCheckin[];
+  targets?: Record<string, TargetVersion[]>;
+  pauses?: Record<string, PauseInterval[]>;
+  weekStartDay?: number;
 }
 
 export interface HabitInput {
   name: string;
   targetPerWeek: number;
   colour: string;
+  /**
+   * The person's own reason for this habit, in their words. Optional and
+   * display-only — no scoring rule reads it. Empty means not written yet.
+   */
+  why?: string;
 }
 
-function isOnline(): boolean {
-  try {
-    // Node 21+ exposes a global navigator without .onLine; treat unknown as online.
-    return typeof navigator !== "undefined" && typeof navigator.onLine === "boolean"
-      ? navigator.onLine
-      : true;
-  } catch {
-    return true;
-  }
+/**
+ * Optional metadata attached to a check-in when it is logged. Both fields are
+ * display-only: they never touch a streak, floor, target, resilience, or
+ * insight (there are tests that fail if that ever changes). A plain ✓ toggle
+ * passes none, and the optimistic row preserves any note already there.
+ */
+export interface CheckinMeta {
+  /** Optional quantity, e.g. miles run or pages read. Non-negative. */
+  value?: number | null;
+  /** Optional short note for the day. */
+  note?: string | null;
 }
 
 /** Persisted data changed on this tab: bump the heartbeat other tabs listen for. */
 function markChanged(): void {
   notifyDataChanged();
-}
-
-/**
- * HTTP statuses that will fail identically on every retry — validation,
- * permission, not-found. Anything else (network, timeouts, 5xx) is worth
- * queueing. 401 is included on purpose: replaying while signed out would
- * burn retries for nothing.
- */
-function isPermanentHttpError(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 408 && status !== 429;
-}
-
-type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
-
-async function api<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
-  try {
-    const res = await fetch(path, {
-      headers: { "content-type": "application/json" },
-      ...init,
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, status: res.status, message: body.error ?? `Request failed (${res.status})` };
-    }
-    return { ok: true, data: body as T };
-  } catch (e) {
-    // Network failure — always treated as transient by callers.
-    return { ok: false, status: 0, message: e instanceof Error ? e.message : "Network error" };
-  }
 }
 
 // Monotonic sequence so a slow earlier fetch can never overwrite the results
@@ -118,12 +90,27 @@ export function useHabitData() {
   const [habits, setHabits] = useState<DbHabit[] | null>(null);
   const [checkinRows, setCheckinRows] = useState<DbCheckin[]>([]);
   const [checkins, setCheckins] = useState<Map<string, Set<string>>>(new Map());
+  /**
+   * Historical weekly targets and intentional pauses, keyed by habit id. Both
+   * are the difference between an honest ledger and one that rewrites itself
+   * every time someone edits a goal or takes a deliberate break.
+   */
+  const [targetRows, setTargetRows] = useState<Record<string, TargetVersion[]>>({});
+  const [pauseRows, setPauseRows] = useState<Record<string, PauseInterval[]>>({});
+  /** Which weekday weeks start on for this account. Sunday unless changed. */
+  const [weekStart, setWeekStart] = useState<WeekStart>(DEFAULT_WEEK_START);
   const [error, setError] = useState<string | null>(null);
   /** Expected situations (offline queueing) — information, not failure. */
   const [notice, setNotice] = useState<string | null>(null);
   // The local calendar day as *state*: a tab left open across midnight must
   // roll over instead of showing yesterday's streaks forever.
   const [today, setToday] = useState<string>(() => todayISO());
+  // The rolling local day, readable from callbacks that must not re-create
+  // themselves every time midnight passes.
+  const todayRef = useRef<string>(today);
+  useEffect(() => {
+    todayRef.current = today;
+  }, [today]);
   const [pulseOptIn, setPulseOptInState] = useState<boolean>(() => readPulseOptIn());
   const [isOffline, setIsOffline] = useState<boolean>(() => !isOnline());
   const [queueSize, setQueueSize] = useState<number>(() => readQueue().length);
@@ -141,34 +128,66 @@ export function useHabitData() {
     return () => clearTimeout(timer);
   }, []);
 
+  // True once any real snapshot (live or cached) has populated the store, so a
+  // later offline refresh never replaces optimistic, queued edits with a stale
+  // cache — the queue already owns those until it replays on reconnect.
+  const hasLoadedRef = useRef(false);
+
+  /** Rebuilds every derived store from one payload shape — cache or network. */
+  const hydrate = useCallback((payload: HabitDataPayload) => {
+    const byHabit = new Map<string, Set<string>>();
+    for (const row of payload.checkins) {
+      if (!byHabit.has(row.habit_id)) byHabit.set(row.habit_id, new Set());
+      if (row.completed) byHabit.get(row.habit_id)!.add(row.day);
+    }
+    setHabits(payload.habits);
+    setCheckinRows(payload.checkins);
+    setCheckins(byHabit);
+    setTargetRows(payload.targets ?? {});
+    setPauseRows(payload.pauses ?? {});
+    setWeekStart(toWeekStart(payload.weekStartDay));
+  }, []);
+
   const refresh = useCallback(async () => {
     const seq = ++refreshSequence;
-    const res = await api<{ habits: DbHabit[]; checkins: DbCheckin[] }>("/api/data");
+    const res = await api<HabitDataPayload>("/api/data");
     if (seq !== refreshSequence) return;
     if (!res.ok) {
       if (res.status === 401) {
         // Signed out (or session expired): show nothing rather than another
         // account's state — the auth gate takes over from here.
+        hasLoadedRef.current = false;
         setHabits([]);
         setCheckinRows([]);
         setCheckins(new Map());
+        setTargetRows({});
+        setPauseRows({});
         setError(null);
+      } else if (res.status === 0 && !hasLoadedRef.current) {
+        // Network failure on the FIRST load: serve the last good snapshot
+        // rather than a blank screen, so the app is readable offline. Later
+        // refreshes keep current state — which already carries the user's
+        // optimistic offline edits — instead of clobbering them with cache.
+        const cached = CACHE.read<HabitDataPayload | null>(null);
+        if (cached && Array.isArray(cached.habits)) {
+          hydrate(cached);
+          hasLoadedRef.current = true;
+          setError(null);
+        } else {
+          setError(res.message);
+        }
       } else {
         setError(res.message);
       }
       return;
     }
-    const rows = res.data.checkins;
-    const byHabit = new Map<string, Set<string>>();
-    for (const row of rows) {
-      if (!byHabit.has(row.habit_id)) byHabit.set(row.habit_id, new Set());
-      if (row.completed) byHabit.get(row.habit_id)!.add(row.day);
-    }
-    setHabits(res.data.habits);
-    setCheckinRows(rows);
-    setCheckins(byHabit);
+    hasLoadedRef.current = true;
+    // Persist the fresh snapshot so the next offline launch has something to
+    // show. Best-effort: a blocked or full storage must never break loading.
+    CACHE.write(res.data);
+    hydrate(res.data);
     setError(null);
-  }, []);
+  }, [hydrate]);
 
   // A tab reopened the next morning must show the new day and fresh data
   // immediately — background timers fire late, so re-derive on focus too.
@@ -198,7 +217,17 @@ export function useHabitData() {
 
   const buildAdapter = (): SyncAdapter => ({
     async upsertCheckin(p) {
-      const r = await api("/api/checkins", { method: "PUT", body: JSON.stringify(p) });
+      const body: Record<string, unknown> = {
+        habit_id: p.habit_id,
+        day: p.day,
+        completed: p.completed,
+      };
+      // Forward optional metadata when the queued write carried it (a note or
+      // quantity logged while offline). Omitted for a plain completion so a
+      // replayed ✓ never rewrites a note the person had.
+      if (p.value !== undefined) body.value = p.value;
+      if (p.note !== undefined) body.note = p.note;
+      const r = await api("/api/checkins", { method: "PUT", body: JSON.stringify(body) });
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
     },
     async deleteCheckin(p) {
@@ -206,18 +235,42 @@ export function useHabitData() {
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
     },
     async insertHabit(p) {
-      const r = await api("/api/habits", { method: "POST", body: JSON.stringify(p) });
-      return r.ok ? null : ({ message: r.message } satisfies SyncError);
+      // `temp_id` is replay bookkeeping, not habit data — the route ignores it.
+      const { temp_id: _placeholder, ...fields } = p as typeof p & { temp_id?: string };
+      void _placeholder;
+      const r = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(fields) });
+      // The server's id is the whole point: the queue rewrites this habit's
+      // later writes to it once the insert lands.
+      return r.ok ? { id: r.data.id } : { message: r.message };
     },
     async updateHabit(p) {
       const r = await api(`/api/habits/${p.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: p.name, target_per_week: p.target_per_week, colour: p.colour }),
+        body: JSON.stringify({
+          name: p.name,
+          target_per_week: p.target_per_week,
+          colour: p.colour,
+          // The day the change was *made*, not replayed: the queue carries the
+          // original effective_day, and only payloads from builds that predate
+          // it fall back to today. Re-dating a retarget to the replay day
+          // would silently move which week the new target lands in — the one
+          // thing the historical-target ledger promises never to do.
+          effective_day: p.effective_day ?? todayRef.current,
+          // The person's reason travels on replay exactly as on a direct
+          // write. Dropping it here once silently discarded an offline edit.
+          ...(p.why !== undefined ? { why: p.why } : {}),
+        }),
       });
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
     },
     async archiveHabit(p) {
-      const r = await api(`/api/habits/${p.id}`, { method: "PATCH", body: JSON.stringify({ archived: p.archived }) });
+      const r = await api(`/api/habits/${p.id}`, {
+        method: "PATCH",
+        // Archiving opens a pause interval and restoring closes it, so weeks
+        // spent set aside are excluded rather than counted as failures. Dated
+        // from the queued day for the same reason as updateHabit above.
+        body: JSON.stringify({ archived: p.archived, effective_day: p.effective_day ?? todayRef.current }),
+      });
       return r.ok ? null : ({ message: r.message } satisfies SyncError);
     },
     async deleteHabit(p) {
@@ -230,11 +283,45 @@ export function useHabitData() {
     if (!isOnline()) return;
     // Never replay without a live session: every write would fail with 401,
     // burning retries until the poison cap discards the user's queued edits.
-    const me = await api<{ user: unknown }>("/api/me");
-    if (!me.ok) return;
+    // sessionAlive() shares the request the auth hook already made, so a
+    // reconnect does not cost a second round-trip for the same fact.
+    if (!(await sessionAlive())) return;
     const run = await runSyncQueue(buildAdapter());
     if (run.dropped.length > 0) {
       setError(`${run.dropped.length} queued change${run.dropped.length === 1 ? "" : "s"} failed repeatedly and was discarded.`);
+    }
+    // Replace the optimistic `temp-` rows with the ids the server actually
+    // assigned, and re-key every structure keyed by habit id. Without this the
+    // UI keeps showing a habit that exists nowhere real, and the check-ins
+    // logged against it read as empty history.
+    const remapped = Object.keys(run.idMap);
+    if (remapped.length > 0) {
+      setHabits((current) => {
+        if (!current) return current;
+        return current.map((h) => {
+          const realId = run.idMap[h.id];
+          return realId ? { ...h, id: realId } : h;
+        });
+      });
+      setCheckinRows((current) =>
+        current.map((c) => {
+          const realId = run.idMap[c.habit_id];
+          return realId ? { ...c, habit_id: realId } : c;
+        }),
+      );
+      setCheckins((current) => {
+        const next = new Map<string, Set<string>>();
+        for (const [habitId, days] of current) {
+          const realId = run.idMap[habitId] ?? habitId;
+          const existing = next.get(realId);
+          if (existing) {
+            for (const day of days) existing.add(day);
+          } else {
+            next.set(realId, new Set(days));
+          }
+        }
+        return next;
+      });
     }
     // The queued situation has been resolved either way — its message must
     // not outlive it.
@@ -289,7 +376,7 @@ export function useHabitData() {
   const pendingToggles = useRef(new Map<string, Promise<void>>());
 
   const toggle = useCallback(
-    async (habitId: string, day: string, completed: boolean) => {
+    async (habitId: string, day: string, completed: boolean, meta?: CheckinMeta) => {
       // Optimistic UI
       setCheckins((current) => {
         const next = new Map(current);
@@ -300,14 +387,34 @@ export function useHabitData() {
         return next;
       });
       setCheckinRows((current) => {
+        const previous = current.find((row) => row.habit_id === habitId && row.day === day);
         const without = current.filter((row) => !(row.habit_id === habitId && row.day === day));
         if (!completed) return without;
-        return [...without, { id: `${habitId}:${day}`, habit_id: habitId, day, completed: true, created_at: new Date().toISOString() }];
+        // A plain ✓ (no meta) preserves any note already shown; an explicit
+        // meta set replaces it. Either way the row stays consistent with what
+        // the server will hold, since the server merges value/note the same way.
+        return [
+          ...without,
+          {
+            id: `${habitId}:${day}`,
+            habit_id: habitId,
+            day,
+            completed: true,
+            value: meta ? (meta.value ?? null) : (previous?.value ?? null),
+            note: meta ? (meta.note ?? null) : (previous?.note ?? null),
+            created_at: previous?.created_at ?? new Date().toISOString(),
+          },
+        ];
       });
+
+      // value/note ride along on a completion only; an un-check forgets them.
+      const withMeta =
+        completed && meta ? { value: meta.value ?? null, note: meta.note ?? null } : {};
+      const payload = { habit_id: habitId, day, completed, ...withMeta };
 
       // If offline, queue and exit with clear signal.
       if (!isOnline()) {
-        enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload: { habit_id: habitId, day, completed } });
+        enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload });
         markChanged();
         setQueueSize(readQueue().length);
         setNotice("Offline — change queued and will sync when reconnected.");
@@ -319,12 +426,15 @@ export function useHabitData() {
       const previous = pendingToggles.current.get(key) ?? Promise.resolve();
       const task = previous.catch(() => {}).then(async () => {
         const res = completed
-          ? await api("/api/checkins", { method: "PUT", body: JSON.stringify({ habit_id: habitId, day, completed: true }) })
+          ? await api("/api/checkins", {
+              method: "PUT",
+              body: JSON.stringify({ habit_id: habitId, day, completed: true, ...withMeta }),
+            })
           : await api(`/api/checkins?habit_id=${encodeURIComponent(habitId)}&day=${encodeURIComponent(day)}`, { method: "DELETE" });
         if (!res.ok) {
           const retryable = res.status === 0 || !isPermanentHttpError(res.status);
           if (retryable) {
-            enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload: { habit_id: habitId, day, completed } });
+            enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload });
             setQueueSize(readQueue().length);
           }
           setError(res.message);
@@ -356,15 +466,44 @@ export function useHabitData() {
         setError("Habit name must be 1-80 characters");
         return;
       }
-      const payload = { name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, sort_order: habits?.length ?? 0 };
+      // Fast client guard — the server enforces the same cap authoritatively.
+      const activeCount = (habits ?? []).filter((h) => !h.archived && !h.id.startsWith("temp-")).length;
+      if (activeCount >= MAX_ACTIVE_HABITS) {
+        setError(`Active habit limit (${MAX_ACTIVE_HABITS}) reached — archive one to make room.`);
+        return;
+      }
+      // `created_day` rides inside the payload on every path — online, queued
+      // offline, and re-queued after a failed attempt. It is not decoration:
+      // the habit's first target version is anchored to this day, and only the
+      // client knows which calendar day the person is living in. Left off, the
+      // server stamps its own clock, so a habit created offline on Tuesday and
+      // replayed on Thursday would appear to have existed all along, quietly
+      // inventing two weeks of history it never had.
+      const createdDay = todayRef.current;
+      const payload = {
+        name: trimmed,
+        target_per_week: input.targetPerWeek,
+        colour: input.colour,
+        sort_order: habits?.length ?? 0,
+        created_day: createdDay,
+        // Travels with the payload on every path for the same reason as
+        // created_day: dropping it on an offline queue would silently discard
+        // the one sentence the person typed about why this matters.
+        why: input.why?.trim().slice(0, 200) ?? "",
+      };
       if (!isOnline()) {
-        enqueue({ kind: "insert_habit", payload });
+        // The placeholder id is minted first and recorded *inside* the queued
+        // insert. Replay needs it to rewrite the check-ins, renames and deletes
+        // the user makes against this habit while still offline, which would
+        // otherwise all refer to an id the server never assigned.
+        const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        enqueue({ kind: "insert_habit", payload: { ...payload, temp_id: tempId } });
         markChanged();
         setQueueSize(readQueue().length);
         setNotice("Offline — habit queued and will sync when reconnected.");
         // Optimistic placeholder
         const temp: DbHabit = {
-          id: `temp-${Date.now()}`,
+          id: tempId,
           user_id: "pending",
           name: trimmed,
           target_per_week: input.targetPerWeek,
@@ -376,8 +515,7 @@ export function useHabitData() {
         setHabits((c) => [...(c ?? []), temp]);
         return;
       }
-      const res = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(payload) });
-      if (!res.ok) {
+      const res = await api<DbHabit>("/api/habits", { method: "POST", body: JSON.stringify(payload) });      if (!res.ok) {
         // Queue for retry unless the API rejected the row itself
         // (validation failures will fail identically forever).
         if (res.status === 0 || !isPermanentHttpError(res.status)) {
@@ -392,7 +530,11 @@ export function useHabitData() {
       setHabits((current) => [...(current ?? []), res.data]);
       setError(null);
     },
-    [habits?.length],
+    // `habits` is read for the cap and the sort order. The creation day comes
+    // from `todayRef`, a ref kept current by an effect, so it never needs to be
+    // a dependency — and reading it from the ref rather than a captured `today`
+    // is what keeps an offline-add's calendar day the day it was actually made.
+    [habits],
   );
 
   const updateHabit = useCallback(async (id: string, input: HabitInput) => {
@@ -402,7 +544,21 @@ export function useHabitData() {
       return;
     }
     if (!isOnline()) {
-      enqueue({ kind: "update_habit", payload: { id, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } });
+      // `effective_day` travels with the update on both paths, for the same
+      // reason a check-in carries its own day: the server must learn which
+      // calendar day this change was made on. `targetOn` scores every week
+      // against the version in force when that week started, so the effective
+      // day decides whether a retarget lands this week or the next — and a
+      // serverless server runs in UTC, which is the wrong day for anyone east
+      // or west of it.
+      const update = {
+        name: trimmed,
+        target_per_week: input.targetPerWeek,
+        colour: input.colour,
+        effective_day: todayRef.current,
+        why: input.why?.trim().slice(0, 200) ?? "",
+      };
+      enqueue({ kind: "update_habit", payload: { id, ...update } });
       markChanged();
       setQueueSize(readQueue().length);
       setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } : h)));
@@ -411,7 +567,13 @@ export function useHabitData() {
     }
     const res = await api<DbHabit>(`/api/habits/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour }),
+      body: JSON.stringify({
+        name: trimmed,
+        target_per_week: input.targetPerWeek,
+        colour: input.colour,
+        effective_day: todayRef.current,
+        why: input.why?.trim().slice(0, 200) ?? "",
+      }),
     });
     if (!res.ok) {
       setError(res.message);
@@ -425,11 +587,47 @@ export function useHabitData() {
     setError(null);
   }, []);
 
+  const reorderHabits = useCallback(
+    async (orderedIds: string[]) => {
+      // Optimistic: the list moves the instant a direction is tapped, then
+      // reverts if the server refuses. `habits` not in the list (archived rows)
+      // keep their existing relative order at the end, because Array.sort is
+      // stable over the tie.
+      const previous = habits;
+      setHabits((current) => {
+        if (!current) return current;
+        const rank = new Map(orderedIds.map((id, i) => [id, i]));
+        return [...current].sort((a, b) => (rank.get(a.id) ?? orderedIds.length) - (rank.get(b.id) ?? orderedIds.length));
+      });
+      if (!isOnline()) {
+        // Reordering is a display refinement, not a record the offline queue
+        // models; it needs a round-trip. Revert and say so rather than pretend.
+        if (previous) setHabits(previous);
+        setError("Reordering needs a connection — go online and try again.");
+        return;
+      }
+      const res = await api("/api/habits", { method: "PATCH", body: JSON.stringify({ order: orderedIds }) });
+      if (!res.ok) {
+        if (previous) setHabits(previous);
+        setError(res.message);
+        return;
+      }
+      // Order lives on this device's rows once confirmed; a fresh /api/data
+      // returns them already sorted by sort_order, so no local mirror is needed.
+      markChanged();
+      setQueueSize(readQueue().length);
+      setError(null);
+    },
+    [habits],
+  );
+
   const setArchived = useCallback(async (id: string, archived: boolean) => {
     if (!isOnline()) {
       // Archive is its own queue kind — replaying it as update_habit would
       // send an empty column set and fail forever, blocking the queue.
-      enqueue({ kind: "archive_habit", payload: { id, archived } });
+      // `effective_day` is recorded now so the pause interval opens/closes on
+      // the day the person acted, not the day the queue happens to drain.
+      enqueue({ kind: "archive_habit", payload: { id, archived, effective_day: todayRef.current } });
       markChanged();
       setQueueSize(readQueue().length);
       setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, archived } : h)));
@@ -493,9 +691,22 @@ export function useHabitData() {
   const exportData = useCallback(async () => {
     // Placeholders are not facts; they must never reach a durable backup.
     const clean = exportableRows(habits ?? [], checkinRows);
+    // Target history and pause intervals travel with each habit: a backup that
+    // kept only today's target would silently re-score every past week, which
+    // is the one thing this app promises never to do.
+    const enriched: DbHabitExport[] = clean.habits.map((h) => ({
+      ...h,
+      targets: targetRows[h.id] ?? [],
+      pauses: pauseRows[h.id] ?? [],
+    }));
     // userId is omitted: the bundle stays portable across accounts/devices.
-    return buildExport({ habits: clean.habits, checkins: clean.checkins, pulseOptIn });
-  }, [habits, checkinRows, pulseOptIn]);
+    return buildExport({
+      habits: enriched,
+      checkins: clean.checkins,
+      pulseOptIn,
+      weekStartDay: weekStart,
+    });
+  }, [habits, checkinRows, pulseOptIn, targetRows, pauseRows, weekStart]);
 
   const importData = useCallback(
     async (json: string) => {
@@ -536,35 +747,41 @@ export function useHabitData() {
   );
 
   const views: HabitView[] = useMemo(() => {
-    return (habits ?? []).map((habit) => {
-      const completedDays = checkins.get(habit.id) ?? new Set<string>();
-      const done = [...completedDays];
-      const weekCount = weekCounts(done, today, 1)[0]?.count ?? 0;
-      const wk = weeklyStreak(done, habit.target_per_week, today);
-      const weeks = weekCounts(done, today, HISTORY_WEEKS);
-      const resilienceWeeks = weekCounts(done, today, HISTORY_WEEKS + 1);
-      return {
-        id: habit.id,
-        name: habit.name,
-        colour: habit.colour,
-        targetPerWeek: habit.target_per_week,
-        sortOrder: habit.sort_order,
-        archived: Boolean(habit.archived),
-        createdAt: habit.created_at,
-        completedDays,
-        doneToday: completedDays.has(today),
-        streak: currentStreak(done, today),
-        best: bestStreak(done),
-        weekStreak: wk.current,
-        bestWeekStreak: wk.best,
-        weekCount,
-        rate7: completionRate(done, 7, today),
-        weeks,
-        adaptive: adaptivePlan(habit.target_per_week, weeks, today, habit.created_at),
-        resilience: resilienceProfile(habit.target_per_week, resilienceWeeks, today, habit.created_at),
-      };
-    });
-  }, [habits, checkins, today]);
+    // Amounts live on the check-in rows (their `value`), not in the completed-day
+    // set, so they are gathered from `checkinRows` here and handed to the
+    // derivation. Built inside the memo so an optimistic amount written offline
+    // shows up without a refresh.
+    const amountsByHabit: Record<string, { day: string; value: number }[]> = {};
+    for (const row of checkinRows) {
+      if (row.completed && row.value != null && Number.isFinite(row.value)) {
+        (amountsByHabit[row.habit_id] ??= []).push({ day: row.day, value: Number(row.value) });
+      }
+    }
+    return deriveViews({ habits: habits ?? [], checkins, targetRows, pauseRows, amounts: amountsByHabit, today, weekStart });
+  }, [habits, checkins, checkinRows, targetRows, pauseRows, today, weekStart]);
+
+  const changeWeekStart = useCallback(async (next: WeekStart) => {
+    if (!isOnline()) {
+      // A week-start change re-buckets every derived number against a server
+      // preference the offline queue does not model. Refusing with a message
+      // beats the old behaviour — optimistically re-bucketing, then silently
+      // reverting when the write fails — which read as the setting not working.
+      setError("Week start needs a connection — go online and try again.");
+      return false;
+    }
+    const previous = weekStart;
+    // Optimistic: every derived number re-buckets immediately, which is the
+    // point of the setting. Reverted if the server refuses.
+    setWeekStart(next);
+    setError(null);
+    const res = await api("/api/account", { method: "PATCH", body: JSON.stringify({ weekStartDay: next }) });
+    if (!res.ok) {
+      setWeekStart(previous);
+      setError(res.message);
+      return false;
+    }
+    return true;
+  }, [weekStart]);
 
   return {
     views,
@@ -578,6 +795,8 @@ export function useHabitData() {
     queueSize,
     flushQueue,
     refresh,
+    weekStart,
+    changeWeekStart,
     pulseOptIn,
     setPulseOptIn,
     toggle,
@@ -585,6 +804,7 @@ export function useHabitData() {
     updateHabit,
     setArchived,
     removeHabit,
+    reorderHabits,
     exportData,
     importData,
   };

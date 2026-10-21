@@ -1,12 +1,13 @@
 /**
  * The local Pulse mirror and its opt-in flag.
  *
- * Habit keeps its rows in Supabase, so unlike the other first-party apps there
- * is no native localStorage state for Pulse to read. Instead the hook mirrors
- * every loaded habit and check-in under a shared key (`habit-tracker-state-v1`),
- * and Pulse's same-origin connector reads that key — same as Forq, just
- * written rather than intrinsic. The `day` field is this device's local today
- * at mirror time; Pulse uses it to stop synthesising before the day is over.
+ * Habit keeps its rows in its own database, so unlike the other first-party
+ * apps there is no native localStorage state for Pulse to read. Instead the
+ * hook mirrors every loaded habit and check-in under a shared key
+ * (`habit-tracker-state-v1`), and Pulse's same-origin connector reads that
+ * key — same as Forq, just written rather than intrinsic. The `day` field is
+ * this device's local today at mirror time; Pulse uses it to stop
+ * synthesising before the day is over.
  *
  * The mirror is gated by an opt-in flag under its own key, so revoking it
  * stops the data flow at the source: the flag is what Pulse's connector
@@ -14,8 +15,10 @@
  * outright. Consent lives in the app and is read by Pulse — one source of
  * truth, never two that can disagree.
  *
- * Schema contract (keep in step with `createHabitSameOriginConnector` in
- * apps/pulse/src/connectors/habit.ts):
+ * Schema contract. The consuming reader is Pulse's
+ * `createHabitSameOriginConnector`, which lives in the Pulse app's own
+ * repository (apps/pulse/src/connectors/habit.ts) — this repository is the
+ * standalone habit-tracker and does not contain that path:
  *  - Row shapes are exactly what Pulse's reader expects: habits keep
  *    snake_case columns; checkins keep {habit_id, day, completed}.
  *  - `schemaVersion` is additive: readers that predate it ignore it, and it
@@ -29,6 +32,7 @@
 
 import type { DbCheckin, DbHabit } from "./types";
 import { CACHE_KEY, DATA_CHANGED_KEY, QUEUE_KEY } from "./storage";
+import { CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "./categoryStore";
 
 /** Shared with Pulse's `HABIT_STORAGE_KEY`. Change both or neither. */
 export const HABIT_STORAGE_KEY = "habit-tracker-state-v1";
@@ -44,7 +48,7 @@ export const PULSE_OPT_IN_KEY = "habit-tracker-pulse-opt-in";
 export const MIRROR_SCHEMA_VERSION = 2;
 
 /** Every storage key this app writes locally — used when wiping the footprint. */
-export const LOCAL_KEYS = [HABIT_STORAGE_KEY, PULSE_OPT_IN_KEY, QUEUE_KEY, CACHE_KEY] as const;
+export const LOCAL_KEYS = [HABIT_STORAGE_KEY, PULSE_OPT_IN_KEY, QUEUE_KEY, CACHE_KEY, CATEGORY_OPT_IN_KEY, CATEGORY_LABELS_KEY] as const;
 
 /** The slice of storage this module needs, so tests can pass a fake. */
 export interface MirrorStorageLike {

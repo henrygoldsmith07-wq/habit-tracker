@@ -22,7 +22,6 @@ const IGNORED = [
   "LICENSE",
   ".gitignore",
   ".env.example",
-  "supabase/tests/**",
   "e2e/**",
   "playwright.config.ts",
   ".github/**",

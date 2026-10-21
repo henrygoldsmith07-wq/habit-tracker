@@ -25,18 +25,50 @@ export const MIN_PASSWORD_LENGTH = 8;
 
 // ---------- passwords ----------
 
+/** Bytes produced by hashPassword's scrypt call. */
+const HASH_BYTES = 64;
+/** Bytes produced by randomBytes(16) in hashPassword. */
+const SALT_BYTES = 16;
+
 export function hashPassword(password: string): string {
-  const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, 64);
+  const salt = randomBytes(SALT_BYTES);
+  const hash = scryptSync(password, salt, HASH_BYTES);
   return `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`;
 }
 
+/**
+ * Decodes a hex field, or null when it is not a whole, exact-length byte string.
+ *
+ * `Buffer.from(s, "hex")` does not fail on bad input — it decodes every valid
+ * pair it reaches and silently stops at the first invalid one. "zz" and
+ * "ab:zz" therefore both decode to an empty or short buffer rather than
+ * throwing, which is exactly the case that must not be treated as a valid
+ * stored hash.
+ */
+function decodeHexField(value: string, expectedBytes: number): Buffer | null {
+  if (!/^[0-9a-f]*$/i.test(value)) return null;
+  if (value.length !== expectedBytes * 2) return null;
+  const decoded = Buffer.from(value, "hex");
+  return decoded.length === expectedBytes ? decoded : null;
+}
+
 export function verifyPassword(password: string, stored: string | null): boolean {
+  // A Google-only account has no password at all. There is nothing to compare
+  // against, so no password can ever match it.
   if (!stored) return false;
-  const [scheme, saltHex, hashHex] = stored.split(":");
-  if (scheme !== "scrypt" || !saltHex || !hashHex) return false;
-  const expected = Buffer.from(hashHex, "hex");
-  const actual = scryptSync(password, Buffer.from(saltHex, "hex"), expected.length);
+  const parts = stored.split(":");
+  if (parts.length !== 3) return false;
+  const [scheme, saltHex, hashHex] = parts;
+  if (scheme !== "scrypt") return false;
+  const salt = decodeHexField(saltHex, SALT_BYTES);
+  const expected = decodeHexField(hashHex, HASH_BYTES);
+  // A hash that cannot be decoded at the exact shape hashPassword writes is
+  // not a credential we can check. Returning false here is the whole reason
+  // this guard exists: with a zero-length `expected`, scrypt also returns zero
+  // bytes and timingSafeEqual would report two empty buffers as equal,
+  // authenticating ANY password against a malformed stored hash.
+  if (!salt || !expected) return false;
+  const actual = scryptSync(password, salt, HASH_BYTES);
   return timingSafeEqual(expected, actual);
 }
 
@@ -130,8 +162,56 @@ export async function requireUser(
 
 // ---------- naive per-IP throttle for credential endpoints ----------
 
+/**
+ * Per-IP attempt counter, in process memory.
+ *
+ * Honest limits of this design, which a real deployment must account for:
+ *
+ *  - It is per-process, so on serverless (or behind a load balancer with N
+ *    instances) each instance keeps its own counters and the effective limit
+ *    is N times the configured one. Enforce this at the edge/proxy if the
+ *    instance count is unbounded.
+ *  - The key comes from `x-forwarded-for`, which a client can forge. Rotating
+ *    that header yields a fresh counter, so this raises the cost of a
+ *    credential-stuffing run but is not a hard block against a motivated
+ *    attacker. It also means the counters below are only as trustworthy as
+ *    the proxy in front of the app.
+ *
+ * It is on by default with no configuration, and the alternative — no limiter
+ * at all — is strictly worse. A durable store (Postgres/Redis) is the fix if
+ * this ever faces the public internet.
+ */
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Drops windows that have already expired, returning how many were removed.
+ *
+ * Without this the map only ever grows: a client presenting a fresh
+ * `x-forwarded-for` on every request mints a new entry, and without a sweep
+ * each one is retained for the life of the process — unbounded growth driven
+ * entirely by an unauthenticated caller. `unref()` means a pending sweep never
+ * holds the process open.
+ */
+export function sweepExpired(now: number): number {
+  let removed = 0;
+  for (const [ip, entry] of attempts) {
+    if (entry.resetAt < now && attempts.delete(ip)) removed += 1;
+  }
+  return removed;
+}
+
+const sweep = setInterval(() => void sweepExpired(Date.now()), WINDOW_MS);
+sweep.unref?.();
+
+/**
+ * How many IPs the limiter is currently tracking. Exposed for the eviction
+ * test and for operational diagnostics ("is this map growing?"), not for
+ * routing decisions.
+ */
+export function rateLimiterTrackedIps(): number {
+  return attempts.size;
+}
 
 /**
  * Attempts allowed per IP per window. The shipped default is what production

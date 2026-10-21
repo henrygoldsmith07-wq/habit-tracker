@@ -21,7 +21,11 @@
  * migrate() for PGlite and by a Supabase migration for the real server.
  */
 import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { localDayOf } from "./date";
+import type { PauseInterval } from "./pauses";
+import type { TargetVersion } from "./targets";
 
 export interface UserRow {
   id: string;
@@ -47,6 +51,12 @@ export interface HabitRow {
   colour: string;
   sort_order: number;
   archived: boolean;
+  /**
+   * The reason the habit exists, in the person's own words. Empty when unset —
+   * never NULL, so there is no third state to reason about. Display-only: no
+   * streak, floor, target, resilience, or insight rule reads it.
+   */
+  why: string;
   created_at: string;
 }
 
@@ -55,6 +65,36 @@ export interface CheckinRow {
   habit_id: string;
   day: string;
   completed: boolean;
+  /**
+   * Optional quantity attached to a check-in (e.g. miles run, pages read).
+   * NULL for a plain boolean check-in so existing reads — which count DISTINCT
+   * completed days — are unchanged. Display-only: no streak, floor, target,
+   * resilience, or insight rule reads it.
+   */
+  value: number | null;
+  /**
+   * Optional short free-text note on a check-in. Display-only: no streak,
+   * floor, target, resilience, or insight rule reads it. This is the key
+   * invariant — the honest ledger measures *days completed*, never *how you
+   * felt*.
+   */
+  note: string | null;
+  created_at: string;
+}
+
+/** One version of a habit's weekly target, effective from a local day onward. */
+export interface HabitTargetRow {
+  habit_id: string;
+  effective_from: string;
+  target_per_week: number;
+  created_at: string;
+}
+
+/** One intentional-inactivity interval. `end_day` null while still paused. */
+export interface HabitPauseRow {
+  habit_id: string;
+  start_day: string;
+  end_day: string | null;
   created_at: string;
 }
 
@@ -90,10 +130,11 @@ const SCHEMA = `
     id text primary key,
     email text not null unique,
     password_hash text,
-    google_sub text unique,
+    google_sub text,
     name text,
     image text,
-    created_at text not null
+    created_at text not null,
+    week_start_day integer not null default 0
   );
   -- Additive for databases created before Google sign-in existed. Dropping the
   -- NOT NULL is what lets a Google-only account exist with no password at all.
@@ -117,6 +158,7 @@ const SCHEMA = `
     colour text not null default '#6366f1' check (colour ~ '^#[0-9A-Fa-f]{6}$'),
     sort_order integer not null default 0,
     archived boolean not null default false,
+    why text not null default '' check (char_length(why) <= 200),
     created_at text not null
   );
   create index if not exists habits_user_idx on habits (user_id, sort_order, created_at);
@@ -125,10 +167,28 @@ const SCHEMA = `
     habit_id text not null references habits (id) on delete cascade,
     day text not null check (day ~ '^\\d{4}-\\d{2}-\\d{2}$'),
     completed boolean not null default true,
+    value numeric null check (value >= 0),
+    note text null check (char_length(btrim(note)) between 1 and 500),
     created_at text not null,
     unique (habit_id, day)
   );
   create index if not exists checkins_habit_day_idx on checkins (habit_id, day desc);
+  create table if not exists habit_targets (
+    habit_id text not null references habits (id) on delete cascade,
+    effective_from text not null check (effective_from ~ '^\\d{4}-\\d{2}-\\d{2}$'),
+    target_per_week integer not null check (target_per_week between 1 and 7),
+    created_at text not null,
+    primary key (habit_id, effective_from)
+  );
+  create index if not exists habit_targets_habit_idx on habit_targets (habit_id, effective_from);
+  create table if not exists habit_pauses (
+    habit_id text not null references habits (id) on delete cascade,
+    start_day text not null check (start_day ~ '^\\d{4}-\\d{2}-\\d{2}$'),
+    end_day text check (end_day ~ '^\\d{4}-\\d{2}-\\d{2}$'),
+    created_at text not null,
+    primary key (habit_id, start_day)
+  );
+  create index if not exists habit_pauses_habit_idx on habit_pauses (habit_id, start_day);
 `;
 
 interface Driver extends Queryable {
@@ -170,6 +230,14 @@ async function openPostgres(url: string): Promise<Driver> {
 async function openPglite(): Promise<Driver> {
   const { PGlite } = await import("@electric-sql/pglite");
   const target = pglitePath();
+  if (target !== "memory://") {
+    // PGlite's NodeFS adapter creates exactly one directory level, so a nested
+    // data path whose parent does not exist yet (`.next-e2e/pgdata` on a fresh
+    // checkout, for instance) fails with ENOENT — which surfaces as every
+    // authenticated request returning "cannot reach the database". Creating the
+    // tree here makes the file-backed fallback work wherever it is pointed.
+    await mkdir(path.dirname(path.resolve(target)), { recursive: true });
+  }
   const db = target === "memory://" ? new PGlite() : new PGlite(target);
   await db.exec(SCHEMA);
   return {
@@ -246,9 +314,26 @@ export function toClient(h: HabitRow): ClientHabit;
 export function toClient(c: CheckinRow): ClientCheckin;
 export function toClient(row: HabitRow | CheckinRow): ClientHabit | ClientCheckin {
   if ("target_per_week" in row) {
-    return { ...row, archived: Boolean(row.archived), sort_order: Number(row.sort_order) };
+    return {
+      ...row,
+      // `why` is empty for a habit whose row predates the column migration, and
+      // NULL would mean a third state — normalising here keeps every consumer a
+      // plain string.
+      why: (row as HabitRow).why ?? "",
+      archived: Boolean(row.archived),
+      sort_order: Number(row.sort_order),
+    };
   }
-  return { ...row, completed: Boolean(row.completed) };
+  // `value` is a Postgres `numeric`, which the driver returns as a string (or
+  // null). Normalising here keeps every consumer a number-or-null, so no route
+  // or component has to remember the column's wire type.
+  const checkin = row as CheckinRow;
+  return {
+    ...checkin,
+    completed: Boolean(checkin.completed),
+    value: checkin.value == null ? null : Number(checkin.value),
+    note: checkin.note ?? null,
+  };
 }
 
 // ---------- users & sessions (auth-server owns hashing/token logic) ----------
@@ -366,6 +451,16 @@ export async function listHabits(userId: string): Promise<HabitRow[]> {
   );
 }
 
+/** Active habits are the capped set — archiving is how a habit leaves it. */
+export async function countActiveHabits(userId: string, client?: Queryable): Promise<number> {
+  const rows = await query<{ count: string }>(
+    "select count(*) as count from habits where user_id = $1 and archived = false",
+    [userId],
+    client,
+  );
+  return Number(rows[0]?.count ?? 0);
+}
+
 export async function getHabit(userId: string, habitId: string): Promise<HabitRow | undefined> {
   const rows = await query<HabitRow>("select * from habits where id = $1 and user_id = $2", [
     habitId,
@@ -385,49 +480,92 @@ export async function findHabitByIdGlobal(
 
 export async function insertHabit(
   userId: string,
-  input: { name: string; target_per_week: number; colour: string; sort_order?: number },
+  input: {
+    name: string;
+    target_per_week: number;
+    colour: string;
+    sort_order?: number;
+    /** The person's own reason for this habit, capped short. Defaults to none. */
+    why?: string;
+    /**
+     * The habit's creation day in the *person's* local calendar. The caller
+     * supplies it because the app's unit of record is the user's local day, and
+     * a server in UTC would otherwise stamp the wrong one.
+     */
+    createdDay?: string;
+  },
+  client?: Queryable,
 ): Promise<HabitRow> {
-  const sortOrder = input.sort_order ?? (await listHabits(userId)).length;
-  const row: HabitRow = {
-    id: randomUUID(),
-    user_id: userId,
-    name: input.name,
-    target_per_week: input.target_per_week,
-    colour: input.colour,
-    sort_order: sortOrder,
-    archived: false,
-    created_at: new Date().toISOString(),
+  // Row and first target version move together in one transaction when the
+  // caller did not supply one: a failure between them would leave a habit
+  // with no bar for its own first week. Everything inside runs on the SAME
+  // connection — no base-driver queries mid-transaction. PGlite wedges when a
+  // base query interleaves with an open transaction, so the sort-order count
+  // is inlined on `tx` rather than read through `listHabits`.
+  const run = async (tx: Queryable): Promise<HabitRow> => {
+    let sortOrder = input.sort_order;
+    if (sortOrder === undefined) {
+      const counted = await query<{ count: string }>(
+        "select count(*) as count from habits where user_id = $1",
+        [userId],
+        tx,
+      );
+      sortOrder = Number(counted[0]?.count ?? 0);
+    }
+    const row: HabitRow = {
+      id: randomUUID(),
+      user_id: userId,
+      name: input.name,
+      target_per_week: input.target_per_week,
+      colour: input.colour,
+      sort_order: sortOrder,
+      archived: false,
+      why: input.why?.trim().slice(0, 200) ?? "",
+      created_at: new Date().toISOString(),
+    };
+    const createdDay = input.createdDay ?? localDayOf(row.created_at);
+    await query(
+      "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [
+        row.id,
+        row.user_id,
+        row.name,
+        row.target_per_week,
+        row.colour,
+        row.sort_order,
+        row.archived,
+        row.why,
+        row.created_at,
+      ],
+      tx,
+    );
+    // Every habit has a target from the day it existed, so no historical week is
+    // ever left without a bar to be judged against.
+    await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, tx);
+    return row;
   };
-  await query(
-    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
-    [
-      row.id,
-      row.user_id,
-      row.name,
-      row.target_per_week,
-      row.colour,
-      row.sort_order,
-      row.archived,
-      row.created_at,
-    ],
-  );
-  return row;
+  if (client) return run(client);
+  return withTransaction(run);
 }
 
 /** Returns the updated row, or undefined when the habit is not the caller's. */
 export async function updateHabit(
   userId: string,
   habitId: string,
-  fields: Partial<Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived">>,
-  client?: Queryable,
+  fields: Partial<
+    Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived" | "why">
+  >,
+  options: { effectiveDay?: string; client?: Queryable } = {},
 ): Promise<HabitRow | undefined> {
+  const client = options.client;
   const rows = await query<HabitRow>(
     `update habits set
        name = coalesce($3, name),
        target_per_week = coalesce($4, target_per_week),
        colour = coalesce($5, colour),
        sort_order = coalesce($6, sort_order),
-       archived = coalesce($7, archived)
+       archived = coalesce($7, archived),
+       why = coalesce($8, why)
      where id = $1 and user_id = $2
      returning *`,
     [
@@ -438,10 +576,46 @@ export async function updateHabit(
       fields.colour ?? null,
       fields.sort_order ?? null,
       fields.archived ?? null,
+      fields.why ?? null,
     ],
     client,
   );
-  return rows[0];
+  const updated = rows[0];
+  if (!updated) return undefined;
+
+  // A changed target becomes a new version rather than overwriting the old one.
+  // This is the whole point of the table: last month's weeks keep the bar they
+  // were actually kept against.
+  if (fields.target_per_week !== undefined && fields.target_per_week !== null) {
+    const effectiveDay = options.effectiveDay ?? localDayOf(new Date().toISOString());
+    await upsertHabitTarget(userId, habitId, effectiveDay, fields.target_per_week, client);
+  }
+
+  // Archiving is a pause, and restoring closes it. This lives here rather than
+  // in the route so the invariant holds for every caller: there is no code path
+  // that can archive a habit without the paused weeks being recorded as
+  // intentional rather than left to read as failures.
+  if (fields.archived === true) {
+    await beginPause(userId, habitId, options.effectiveDay ?? localDayOf(new Date().toISOString()), client);
+  } else if (fields.archived === false) {
+    await endPause(userId, habitId, options.effectiveDay ?? localDayOf(new Date().toISOString()), client);
+  }
+  return updated;
+}
+
+/**
+ * Sets the display order of the caller's habits to `orderedIds`, index by
+ * index. Only ids the caller owns are touched: a foreign or unknown id simply
+ * updates no row, so a stale client posting an old order can never reorder
+ * someone else's list. Wrapped in a transaction so a failure midway cannot
+ * leave two habits sharing a sort_order.
+ */
+export async function setHabitOrder(userId: string, orderedIds: readonly string[]): Promise<void> {
+  await withTransaction(async (tx) => {
+    for (const [index, id] of orderedIds.entries()) {
+      await query("update habits set sort_order = $3 where id = $1 and user_id = $2", [id, userId, index], tx);
+    }
+  });
 }
 
 export async function deleteHabit(userId: string, habitId: string): Promise<boolean> {
@@ -469,7 +643,13 @@ export async function upsertImportedHabit(
     colour: string;
     sort_order: number;
     archived: boolean;
+    /** The person's own reason, carried so a restore keeps it. */
+    why?: string;
     created_at: string;
+    /** Full target schedule carried by an export, oldest last. */
+    targets?: TargetVersion[];
+    /** Intentional inactivity carried by an export. */
+    pauses?: PauseInterval[];
   },
   client?: Queryable,
 ): Promise<{ id: string }> {
@@ -477,6 +657,7 @@ export async function upsertImportedHabit(
   if (holder && holder.user_id !== userId) {
     const rekeyed = randomUUID();
     await insertHabitRow(userId, { ...row, id: rekeyed }, client);
+    await restoreTargetHistory(userId, rekeyed, row, client);
     return { id: rekeyed };
   }
   if (holder) {
@@ -490,13 +671,60 @@ export async function upsertImportedHabit(
         colour: row.colour,
         sort_order: row.sort_order,
         archived: row.archived,
+        why: row.why,
       },
-      client,
+      // The incoming target is the habit's *current* value, so it is recorded
+      // from its creation day — a restore must never make the person's own
+      // history look like it had a different target all along.
+      { effectiveDay: localDayOf(row.created_at), client },
     );
+    await restoreTargetHistory(userId, row.id, row, client);
     return { id: row.id };
   }
   await insertHabitRow(userId, row, client);
+  await restoreTargetHistory(userId, row.id, row, client);
   return { id: row.id };
+}
+
+/**
+ * Restores a habit's full target schedule and pause intervals after an import,
+ * so a backup keeps the meaning of every past week rather than flattening
+ * history onto whatever the current target happens to be.
+ */
+async function restoreTargetHistory(
+  userId: string,
+  habitId: string,
+  row: {
+    created_at: string;
+    target_per_week: number;
+    targets?: TargetVersion[];
+    pauses?: PauseInterval[];
+  },
+  client?: Queryable,
+): Promise<void> {
+  const createdDay = localDayOf(row.created_at);
+  for (const version of row.targets ?? []) {
+    if (typeof version?.effectiveFrom !== "string") continue;
+    await seedHabitTarget(userId, habitId, version.effectiveFrom, version.targetPerWeek, client);
+  }
+  // Always guarantee at least one version, even for a v1 export that predates
+  // target history.
+  await seedHabitTarget(userId, habitId, createdDay, row.target_per_week, client);
+
+  const pauses = row.pauses ?? [];
+  if (pauses.length > 0) {
+    await query("delete from habit_pauses where habit_id = $1", [habitId], client);
+    for (const pause of pauses) {
+      if (typeof pause?.startDay !== "string") continue;
+      await query(
+        `insert into habit_pauses (habit_id, start_day, end_day, created_at)
+         select h.id, $2, $3, $4 from habits h where h.id = $1 and h.user_id = $5
+         on conflict (habit_id, start_day) do update set end_day = excluded.end_day`,
+        [habitId, pause.startDay, pause.endDay ?? null, new Date().toISOString(), userId],
+        client,
+      );
+    }
+  }
 }
 
 async function insertHabitRow(
@@ -508,13 +736,26 @@ async function insertHabitRow(
     colour: string;
     sort_order: number;
     archived: boolean;
+    why?: string;
     created_at: string;
+    targets?: TargetVersion[];
+    pauses?: PauseInterval[];
   },
   client?: Queryable,
 ): Promise<void> {
   await query(
-    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
-    [row.id, userId, row.name, row.target_per_week, row.colour, row.sort_order, row.archived, row.created_at],
+    "insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    [
+      row.id,
+      userId,
+      row.name,
+      row.target_per_week,
+      row.colour,
+      row.sort_order,
+      row.archived,
+      row.why?.trim().slice(0, 200) ?? "",
+      row.created_at,
+    ],
     client,
   );
 }
@@ -539,21 +780,46 @@ export type UpsertResult = "applied" | "unknown-habit";
  */
 export async function upsertCheckin(
   userId: string,
-  input: { habit_id: string; day: string; completed: boolean },
+  input: {
+    habit_id: string;
+    day: string;
+    completed: boolean;
+    /**
+     * Optional quantity. *Absent* the key = leave any stored value untouched
+     * (a plain ✓). *Present* = set authoritatively, so an explicit null clears.
+     */
+    value?: number | null;
+    /** Same presence semantics as `value`. */
+    note?: string | null;
+  },
   client?: Queryable,
 ): Promise<UpsertResult> {
+  // Presence is meaning, not value. `"value" in input` decides whether this call
+  // manages the column at all: absent → preserve whatever is stored (so a plain
+  // ✓ never wipes a note); present → set it, and an explicit null clears it.
+  // The `case when $::boolean` arms encode exactly that; the insert arm uses the
+  // param, which is null when the field is not being managed.
+  const manageValue = "value" in input;
+  const manageNote = "note" in input;
   const rows = await query<{ id: string }>(
-    `insert into checkins (id, habit_id, day, completed, created_at)
-     select $1, h.id, $3, $4, $5 from habits h where h.id = $2 and h.user_id = $6
-     on conflict (habit_id, day) do update set completed = excluded.completed
+    `insert into checkins (id, habit_id, day, completed, value, note, created_at)
+     select $1, h.id, $3, $4, $5, $6, $7 from habits h where h.id = $2 and h.user_id = $8
+     on conflict (habit_id, day) do update set
+       completed = excluded.completed,
+       value = case when $9::boolean then $5 else checkins.value end,
+       note = case when $10::boolean then $6 else checkins.note end
      returning id`,
     [
       randomUUID(),
       input.habit_id,
       input.day,
       input.completed,
+      input.value ?? null,
+      input.note ?? null,
       new Date().toISOString(),
       userId,
+      manageValue,
+      manageNote,
     ],
     client,
   );
@@ -572,4 +838,170 @@ export async function deleteCheckin(
     [habitId, day, userId],
   );
   return rows.length > 0;
+}
+
+// ---------- historical targets ----------
+
+/**
+ * Every target version for one habit, oldest first.
+ *
+ * Ownership is derived through the habit join rather than trusting the caller's
+ * habit id, so a caller cannot read another account's target history.
+ */
+export async function listHabitTargets(userId: string, habitId: string): Promise<HabitTargetRow[]> {
+  return query<HabitTargetRow>(
+    `select t.* from habit_targets t
+       join habits h on h.id = t.habit_id
+      where h.user_id = $1 and t.habit_id = $2
+      order by t.effective_from`,
+    [userId, habitId],
+  );
+}
+
+/** All target versions for all of a user's habits, keyed by habit id. */
+export async function listTargetsForUser(
+  userId: string,
+): Promise<Record<string, HabitTargetRow[]>> {
+  const rows = await query<HabitTargetRow>(
+    `select t.* from habit_targets t
+       join habits h on h.id = t.habit_id
+      where h.user_id = $1
+      order by t.effective_from`,
+    [userId],
+  );
+  const out: Record<string, HabitTargetRow[]> = {};
+  for (const row of rows) {
+    (out[row.habit_id] ??= []).push(row);
+  }
+  return out;
+}
+
+/**
+ * Records a target version. Re-setting the same day replaces it rather than
+ * creating a second row for that day — a person correcting themselves twice in
+ * one day should not grow a phantom week.
+ */
+export async function upsertHabitTarget(
+  userId: string,
+  habitId: string,
+  effectiveFrom: string,
+  targetPerWeek: number,
+  client?: Queryable,
+): Promise<void> {
+  const rows = await query<{ habit_id: string }>(
+    `insert into habit_targets (habit_id, effective_from, target_per_week, created_at)
+     select h.id, $2, $3, $4 from habits h where h.id = $1 and h.user_id = $5
+     on conflict (habit_id, effective_from)
+       do update set target_per_week = excluded.target_per_week
+     returning habit_id`,
+    [habitId, effectiveFrom, targetPerWeek, new Date().toISOString(), userId],
+    client,
+  );
+  if (rows.length === 0) throw new Error("Unknown habit");
+}
+
+/**
+ * Seeds the first target version for a new or imported habit, from its creation
+ * day, so no week of its history is ever left without a target to be judged by.
+ */
+export async function seedHabitTarget(
+  userId: string,
+  habitId: string,
+  effectiveFrom: string,
+  targetPerWeek: number,
+  client?: Queryable,
+): Promise<void> {
+  await query(
+    `insert into habit_targets (habit_id, effective_from, target_per_week, created_at)
+     select h.id, $2, $3, $4 from habits h where h.id = $1 and h.user_id = $5
+     on conflict (habit_id, effective_from) do nothing`,
+    [habitId, effectiveFrom, targetPerWeek, new Date().toISOString(), userId],
+    client,
+  );
+}
+
+// ---------- intentional pauses ----------
+
+export async function listHabitPauses(userId: string, habitId: string): Promise<HabitPauseRow[]> {
+  return query<HabitPauseRow>(
+    `select p.* from habit_pauses p
+       join habits h on h.id = p.habit_id
+      where h.user_id = $1 and p.habit_id = $2
+      order by p.start_day`,
+    [userId, habitId],
+  );
+}
+
+export async function listPausesForUser(userId: string): Promise<Record<string, HabitPauseRow[]>> {
+  const rows = await query<HabitPauseRow>(
+    `select p.* from habit_pauses p
+       join habits h on h.id = p.habit_id
+      where h.user_id = $1
+      order by p.start_day`,
+    [userId],
+  );
+  const out: Record<string, HabitPauseRow[]> = {};
+  for (const row of rows) {
+    (out[row.habit_id] ??= []).push(row);
+  }
+  return out;
+}
+
+/**
+ * Opens a pause interval starting `startDay`.
+ *
+ * Idempotent in two senses: re-sending the same start day refreshes it rather
+ * than duplicating, and archiving a habit that is already paused adds nothing.
+ * The second guard matters because a queued offline replay can deliver the same
+ * archive twice, and a habit with two open pauses would leave a spurious gap
+ * between them once the first is closed.
+ */
+export async function beginPause(
+  userId: string,
+  habitId: string,
+  startDay: string,
+  client?: Queryable,
+): Promise<void> {
+  await query(
+    `insert into habit_pauses (habit_id, start_day, end_day, created_at)
+     select h.id, $2, null, $3 from habits h
+      where h.id = $1 and h.user_id = $4
+        and not exists (
+          select 1 from habit_pauses p where p.habit_id = h.id and p.end_day is null
+        )
+     on conflict (habit_id, start_day) do update set end_day = null`,
+    [habitId, startDay, new Date().toISOString(), userId],
+    client,
+  );
+}
+
+/** Closes the open pause at or before `endDay`. A no-op when none is open. */
+export async function endPause(
+  userId: string,
+  habitId: string,
+  endDay: string,
+  client?: Queryable,
+): Promise<void> {
+  await query(
+    `update habit_pauses p set end_day = $3
+       from habits h
+      where h.id = p.habit_id and h.user_id = $1 and p.habit_id = $2
+        and p.start_day <= $3 and p.end_day is null`,
+    [userId, habitId, endDay],
+    client,
+  );
+}
+
+// ---------- account settings ----------
+
+export async function getWeekStart(userId: string): Promise<number> {
+  const rows = await query<{ week_start_day: number }>(
+    "select week_start_day from users where id = $1",
+    [userId],
+  );
+  return Number(rows[0]?.week_start_day ?? 0);
+}
+
+export async function setWeekStart(userId: string, weekStartDay: number): Promise<void> {
+  await query("update users set week_start_day = $2 where id = $1", [userId, weekStartDay]);
 }

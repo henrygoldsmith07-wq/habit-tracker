@@ -105,7 +105,10 @@ describe("export/import validation", () => {
     expect(exp.habits).toHaveLength(1);
     expect(exp.checkins).toHaveLength(1);
     expect(exp.settings.pulseOptIn).toBe(true);
-    expect(exp.userId).toBe("u1");
+    // The bundle is portable, so neither the top-level field nor the per-habit
+    // row carries the exporting account's id even when one is passed in.
+    expect(exp.userId).toBeUndefined();
+    expect(exp.habits[0]?.user_id).toBe("");
     expect(() => JSON.parse(JSON.stringify(exp))).not.toThrow();
   });
 

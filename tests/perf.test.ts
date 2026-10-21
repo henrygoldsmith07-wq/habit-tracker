@@ -52,13 +52,23 @@ const SIX_YEARS_DAILY = { habits: 20, days: 2192 };
 describe("large histories (20 habits × ~6 years)", () => {
   it("streak maths stays linear enough to be instant", () => {
     const { completedByHabit, today } = largeHistory(SIX_YEARS_DAILY.habits, SIX_YEARS_DAILY.days);
-    const t0 = performance.now();
+
+    // Best-of-N rather than a single wall-clock sample. CI runners are shared
+    // and a loaded machine inflates one measurement by 20%+; taking the fastest
+    // run removes that noise. A genuine O(n²) rewrite slows *every* iteration,
+    // so the guard still fires, while ordinary jitter no longer fails the build.
+    const RUNS = 3;
+    let elapsed = Number.POSITIVE_INFINITY;
     let total = 0;
-    for (const done of completedByHabit.values()) {
-      total += currentStreak(done, today) + bestStreak(done) + completionRate(done, 365, today);
-      total += weekCounts(done, today, 8).length;
+    for (let run = 0; run < RUNS; run += 1) {
+      const t0 = performance.now();
+      total = 0;
+      for (const done of completedByHabit.values()) {
+        total += currentStreak(done, today) + bestStreak(done) + completionRate(done, 365, today);
+        total += weekCounts(done, today, 8).length;
+      }
+      elapsed = Math.min(elapsed, performance.now() - t0);
     }
-    const elapsed = performance.now() - t0;
     expect(total).toBeGreaterThan(0);
     expect(elapsed).toBeLessThan(500); // pathological rewrite would blow past this
   });

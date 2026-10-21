@@ -1,13 +1,15 @@
 name: Habit Tracker
 
-# A push to a PR branch used to start the whole pipeline twice — once for the
-# push and once for the pull_request — because both triggers matched every
-# path. Pushes are now watched on the default branch only; PR branches are
-# covered by the pull_request trigger.
 on:
   push:
     branches: [main]
+    paths:
+      - "**"
+      - ".github/workflows/habit-tracker.yml"
   pull_request:
+    paths:
+      - "**"
+      - ".github/workflows/habit-tracker.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -64,12 +66,14 @@ jobs:
       - run: npm ci
       # The app never issues DDL against a real DATABASE_URL — the schema is
       # applied here exactly as an operator would apply it in production.
-      # Every migration, in order — not just the first. Applying a subset would
-      # leave the E2E database on a schema the app no longer ships.
-      - run: |
-          for migration in supabase/migrations/*.sql; do
-            echo "applying $migration"
+      # Every migration runs, in filename order, so a new one cannot be silently
+      # skipped: a missing table surfaces here as a 500 rather than only in prod.
+      - name: Apply migrations
+        run: |
+          for migration in $(ls supabase/migrations/*.sql | sort); do
+            echo "::group::$migration"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+            echo "::endgroup::"
           done
       # Browser matrix: Chromium, Firefox and WebKit (mobile Safari runs on WebKit).
       - run: npx playwright install --with-deps chromium firefox webkit

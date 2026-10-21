@@ -1,4 +1,4 @@
-import type { DbCheckin, DbHabit, HabitExportV1 } from "./types";
+import type { DbCheckin, DbHabitExport, HabitExportV1 } from "./types";
 import { isValidISODate } from "./date";
 
 /** The export bundle version this build writes. Imports accept exactly this. */
@@ -10,9 +10,9 @@ export const EXPORT_SCHEMA_VERSION = 1;
  * elsewhere create a habit whose primary key is a placeholder forever.
  */
 export function exportableRows(
-  habits: readonly DbHabit[],
+  habits: readonly DbHabitExport[],
   checkins: readonly DbCheckin[],
-): { habits: DbHabit[]; checkins: DbCheckin[] } {
+): { habits: DbHabitExport[]; checkins: DbCheckin[] } {
   const ids = new Set(habits.filter((h) => !h.id.startsWith("temp-")).map((h) => h.id));
   return {
     habits: habits.filter((h) => ids.has(h.id)),
@@ -23,21 +23,35 @@ export function exportableRows(
 /**
  * Build a structured export containing habits, checkins, settings, version.
  * The export is the user's durable backup and import source.
+ *
+ * `user_id` is deliberately not carried into the bundle. The top-level field is
+ * already omitted by callers (the file should be portable across accounts and
+ * devices), and the import path already re-keys any id another account owns, so
+ * a per-habit account id would be pure leakage with no behaviour depending on
+ * it. Each habit row keeps its stable habit `id`, which is what makes restoring
+ * a backup merge rather than duplicate.
  */
 export function buildExport(args: {
-  habits: DbHabit[];
+  habits: DbHabitExport[];
   checkins: DbCheckin[];
   pulseOptIn: boolean;
+  weekStartDay?: number;
   userId?: string | null;
   exportedAt?: string;
 }): HabitExportV1 {
   return {
     version: EXPORT_SCHEMA_VERSION,
     exportedAt: args.exportedAt ?? new Date().toISOString(),
-    userId: args.userId ?? undefined,
+    // Ignored by design even when supplied: an export is a portable bundle, so
+    // no account identifier is written at either level. Kept in the signature
+    // so an existing caller passing it is not a type error.
+    userId: undefined,
     habits: args.habits.map(sanitizeHabit),
     checkins: args.checkins.map(sanitizeCheckin),
-    settings: { pulseOptIn: Boolean(args.pulseOptIn) },
+    settings: {
+      pulseOptIn: Boolean(args.pulseOptIn),
+      weekStartDay: clampInt(args.weekStartDay, 0, 6, 0),
+    },
   };
 }
 
@@ -61,13 +75,19 @@ export function validateImport(raw: unknown): ImportResult {
   if (typeof o.settings !== "object" || o.settings === null) return { ok: false, error: "settings missing" };
   const settings = o.settings as Record<string, unknown>;
   if (typeof settings.pulseOptIn !== "boolean") return { ok: false, error: "settings.pulseOptIn must be boolean" };
+  if (
+    settings.weekStartDay !== undefined &&
+    (!Number.isInteger(settings.weekStartDay) || (settings.weekStartDay as number) < 0 || (settings.weekStartDay as number) > 6)
+  ) {
+    return { ok: false, error: "settings.weekStartDay must be 0-6" };
+  }
 
   for (const h of o.habits) {
     const err = validateHabit(h);
     if (err) return { ok: false, error: `habit: ${err}` };
   }
   for (const c of o.checkins) {
-    const err = validateCheckin(c, o.habits as DbHabit[]);
+    const err = validateCheckin(c, o.habits as DbHabitExport[]);
     if (err) return { ok: false, error: `checkin: ${err}` };
   }
 
@@ -91,16 +111,40 @@ export function parseImportJSON(json: string): ImportResult {
   }
 }
 
-function sanitizeHabit(h: DbHabit): DbHabit {
+function sanitizeHabit(h: DbHabitExport): DbHabitExport {
   return {
     id: String(h.id),
-    user_id: String(h.user_id),
+    // Emptied rather than omitted: `DbHabit` requires the field, and an empty
+    // string is the honest value for "this bundle belongs to no account". The
+    // import route reassigns ownership to whoever imports, and the import
+    // validator already treats `user_id` as optional.
+    user_id: "",
     name: String(h.name).trim().slice(0, 80),
     target_per_week: clampInt(h.target_per_week, 1, 7, 3),
     colour: isHexColor(h.colour) ? h.colour : "#6366f1",
     sort_order: Number.isFinite(h.sort_order) ? h.sort_order : 0,
     archived: Boolean(h.archived),
+    // The reason travels too. An older bundle without one becomes an empty
+    // reason rather than a dropped field, so re-importing is lossless either way.
+    why: typeof h.why === "string" ? h.why.trim().slice(0, 200) : "",
     created_at: isISODate(h.created_at) ? h.created_at : new Date().toISOString(),
+    // Target history travels with the habit: a backup that kept only today's
+    // target would silently re-score every week the person ever lived through.
+    targets: Array.isArray(h.targets)
+      ? h.targets
+          .filter((t) => t && typeof t.effectiveFrom === "string" && isValidISODate(t.effectiveFrom))
+          .map((t) => ({ effectiveFrom: t.effectiveFrom, targetPerWeek: clampInt(t.targetPerWeek, 1, 7, 1) }))
+          .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? -1 : a.effectiveFrom > b.effectiveFrom ? 1 : 0))
+      : [],
+    pauses: Array.isArray(h.pauses)
+      ? h.pauses
+          .filter((p) => p && typeof p.startDay === "string" && isValidISODate(p.startDay))
+          .map((p) => ({
+            startDay: p.startDay,
+            endDay: typeof p.endDay === "string" && isValidISODate(p.endDay) ? p.endDay : null,
+          }))
+          .sort((a, b) => (a.startDay < b.startDay ? -1 : 1))
+      : [],
   };
 }
 
@@ -124,13 +168,41 @@ function validateHabit(h: unknown): string | null {
   if (typeof o.colour !== "string" || !isHexColor(o.colour)) return "colour hex";
   if (typeof o.sort_order !== "number" || !Number.isFinite(o.sort_order)) return "sort_order number";
   if (typeof o.archived !== "boolean") return "archived boolean";
+  // Optional and string-or-absent: an older bundle that never had the field
+  // must still import, and a capped one must never trip a check constraint.
+  if (o.why !== undefined && (typeof o.why !== "string" || o.why.trim().length > 200)) return "why at most 200 chars";
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
   // user_id optional on import: will be reassigned to importing user
   if (o.user_id !== undefined && typeof o.user_id !== "string") return "user_id string";
+  // Target history is optional (v1 exports predate it) but must be well-formed
+  // when present: a malformed version would corrupt every past week's meaning.
+  if (o.targets !== undefined) {
+    if (!Array.isArray(o.targets)) return "targets must be an array";
+    for (const t of o.targets as unknown[]) {
+      const v = t as Record<string, unknown>;
+      if (typeof v?.effectiveFrom !== "string" || !isValidISODate(v.effectiveFrom)) {
+        return "target effectiveFrom YYYY-MM-DD";
+      }
+      if (!Number.isInteger(v.targetPerWeek) || (v.targetPerWeek as number) < 1 || (v.targetPerWeek as number) > 7) {
+        return "target targetPerWeek 1-7";
+      }
+    }
+  }
+  if (o.pauses !== undefined) {
+    if (!Array.isArray(o.pauses)) return "pauses must be an array";
+    for (const p of o.pauses as unknown[]) {
+      const v = p as Record<string, unknown>;
+      if (typeof v?.startDay !== "string" || !isValidISODate(v.startDay)) return "pause startDay YYYY-MM-DD";
+      if (v.endDay !== null && v.endDay !== undefined && (typeof v.endDay !== "string" || !isValidISODate(v.endDay))) {
+        return "pause endDay YYYY-MM-DD";
+      }
+      if (typeof v.endDay === "string" && v.endDay < v.startDay) return "pause endDay before startDay";
+    }
+  }
   return null;
 }
 
-function validateCheckin(c: unknown, habits: DbHabit[]): string | null {
+function validateCheckin(c: unknown, habits: DbHabitExport[]): string | null {
   if (typeof c !== "object" || c === null) return "must be object";
   const o = c as Record<string, unknown>;
   if (typeof o.id !== "string" || !o.id) return "id required";
@@ -151,4 +223,47 @@ function isHexColor(s: unknown): boolean {
 }
 function isISODate(s: unknown): boolean {
   return typeof s === "string" && !Number.isNaN(Date.parse(s));
+}
+
+/**
+ * The check-in log as CSV — the portability counterpart to the JSON bundle.
+ *
+ * JSON is the restore format (it round-trips ids, target history, and pauses);
+ * CSV is the *analysis* format: one row per check-in, human-readable, opening
+ * in any spreadsheet. It deliberately carries no ids that matter and cannot
+ * be re-imported — a backup that only existed as CSV could silently lose the
+ * meaning of every past week, which is the one thing this app promises never
+ * to do. Rows follow habit order then day, deterministically.
+ */
+export function buildCheckinsCsv(
+  habits: readonly { id: string; name: string }[],
+  checkins: readonly DbCheckin[],
+): string {
+  const names = new Map(habits.map((h) => [h.id, h.name]));
+  const rows = [...checkins].sort((a, b) => {
+    const orderA = habits.findIndex((h) => h.id === a.habit_id);
+    const orderB = habits.findIndex((h) => h.id === b.habit_id);
+    if (orderA !== orderB) return orderA - orderB;
+    return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
+  });
+  const lines = ["habit_name,day,completed,value,note"];
+  for (const c of rows) {
+    lines.push(
+      [
+        names.get(c.habit_id) ?? "",
+        c.day,
+        c.completed ? "true" : "false",
+        c.value == null ? "" : String(c.value),
+        typeof c.note === "string" ? c.note : "",
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+/** RFC 4180 quoting: quote when the cell contains a comma, quote, or newline. */
+function csvCell(value: string): string {
+  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }

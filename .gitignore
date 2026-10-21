@@ -1,6 +1,6 @@
 node_modules/
 .next/
-.next-authed/
+.npmcache/
 /data/
 dist/
 build/
@@ -18,9 +18,25 @@ Thumbs.db
 # Playwright
 test-results/
 playwright-report/
+# The throwaway PGlite directory the e2e web server writes to.
+.next-e2e/
 
 # Local tooling output
 *.log
 pw-out.txt
 tsconfig.tsbuildinfo
-.next-e2e/
+
+# Agent/CI scratch: ad-hoc `gh` polling, PR JSON dumps and captured diffs
+# written to the repo root during review sessions. Never source, never
+# needed by the build — keep them out of the tree.
+b64.txt
+ci-poll.*
+ci-rid.txt
+ci-state.json
+ejobs.json
+e2e-jobid.txt
+pr*.json
+pr*.diff
+pr*.txt
+prpoll.*
+r[0-9]*.txt

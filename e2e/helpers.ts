@@ -55,11 +55,46 @@ export async function signIn(page: Page, email: string): Promise<void> {
   if (body.includes("error=")) throw new Error(`signin rejected for ${email}: ${body}`);
 }
 
-export async function addHabitViaUi(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name: "Manage" }).click();
-  await page.locator("#habit-name").fill(name);
+export async function addHabitViaUi(page: Page, name: string, why?: string): Promise<void> {
+  const nameField = page.locator("#habit-name");
+  const manageLink = page.getByRole("button", { name: "Manage habits & settings" });
+
+  // Works from either tab: the first-run prompt dismisses straight to Manage,
+  // where the footer link is not rendered at all. Wait for one of the two to
+  // exist before deciding which state we are in, so this cannot race the
+  // initial load the way a bare isVisible() would.
+  await nameField.or(manageLink).first().waitFor();
+  if (!(await nameField.isVisible())) {
+    await manageLink.click();
+  }
+
+  await nameField.fill(name);
   // Scoped by id: "Habit" also labels the section wrapper.
   await page.getByLabel("Days per week").selectOption("3");
+  if (why !== undefined) await page.getByLabel(/Why does this matter/).fill(why);
   await page.getByRole("button", { name: "Add habit" }).click();
   await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
+}
+
+/**
+ * The Check-in tab in the header navigation.
+ *
+ * Scoped to the nav rather than matched by name alone: the Manage screen also
+ * renders a "← Back to check-in" button, and `getByRole` name matching is a
+ * case-insensitive substring, so an unscoped "Check-in" matches both and fails
+ * Playwright's strict-mode check the moment a spec lands on the Manage tab.
+ */
+export function checkInTab(page: Page) {
+  return page
+    .getByRole("navigation", { name: "Sections" })
+    .getByRole("button", { name: "Check-in", exact: true });
+}
+
+/**
+ * The footer link to the Manage screen. It is only rendered when the current
+ * tab is not already Manage, so it is a reliable way back from Check-in or
+ * History (and it is the same control addHabitViaUi uses).
+ */
+export function manageTab(page: Page) {
+  return page.getByRole("button", { name: "Manage habits & settings" });
 }

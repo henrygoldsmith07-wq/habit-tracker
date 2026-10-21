@@ -1,70 +1,59 @@
 "use client";
 
 import type { HabitView } from "@/lib/data";
+import { targetPaceNote } from "@/lib/nextstep";
 
+/**
+ * The difficult-week panel: a short, honest explanation for every habit whose
+ * plan is currently active. It never implies the goal has moved — the long-term
+ * target stays exactly where the person put it.
+ *
+ * It also carries the one advisory note the app will ever make about a target:
+ * when someone's own recent weeks have sat well below it for long enough, the
+ * app says so and points at Manage. It does not lower the goal behind their back.
+ */
 export function AdaptiveSummary({ views }: { views: readonly HabitView[] }) {
   const adapting = views.filter((view) => view.adaptive.state !== "steady");
-  if (adapting.length === 0) return null;
+  const notes = views.map((view) => ({ view, note: targetPaceNote(view.adaptive) })).filter((entry) => entry.note);
+  if (adapting.length === 0 && notes.length === 0) return null;
 
   return (
-    <section aria-labelledby="adaptive-plan-title" className="rounded-xl border border-review bg-reviewsoft p-5">
-      <div className="flex items-start gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-review">Adaptive minimum</p>
-          <h2 id="adaptive-plan-title" className="mt-1 text-lg font-semibold">
-            A recovery runway, not a reset
-          </h2>
-          <p className="mt-1 max-w-xl text-sm text-ink2">
-            Habit noticed a heavier stretch and lowered the floor temporarily. Your normal target stays intact;
-            recovery climbs back one step at a time.
-          </p>
-        </div>
-        <span className="shrink-0 rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-review">
-          {adapting.length} adapting
-        </span>
-      </div>
-
-      <ul className="mt-4 space-y-2">
+    <section aria-label="Difficult-week floors" className="space-y-2">
+      <ul className="space-y-2">
         {adapting.map((view) => {
-          const message =
-            view.adaptive.state === "protect"
-              ? "This week looks heavier than your recent pace."
-              : "You are rebuilding from last week, without changing the long-term target.";
+          const { floor, normalTarget, nextFloor, state, targetUnreachable } = view.adaptive;
           return (
-            <li key={view.id} className="rounded-lg border border-review/40 bg-surface/70 px-3 py-2.5">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
-                <span className="font-medium">{view.name}</span>
-                <span className="rounded-full bg-reviewsoft px-2 py-0.5 text-xs font-semibold text-review">
-                  {view.adaptive.floor}d floor
-                </span>
-                <span className="text-xs text-ink3">normal {view.targetPerWeek}d</span>
-              </div>
-              <p className="mt-1 text-xs text-ink3">
-                {message}
-                {view.adaptive.nextFloor !== null ? ` Next step: ${view.adaptive.nextFloor} days.` : ""}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" aria-label={`Recovery runway for ${view.name}`}>
-                <span className="rounded-full bg-reviewsoft px-2 py-0.5 font-semibold text-review">
-                  {view.adaptive.floor} now
-                </span>
-                {view.adaptive.nextFloor !== null && view.adaptive.nextFloor !== view.adaptive.normalTarget ? (
-                  <>
-                    <span className="text-review" aria-hidden="true">→</span>
-                    <span className="rounded-full border border-review/40 px-2 py-0.5 font-medium text-review">
-                      {view.adaptive.nextFloor} next
-                    </span>
-                  </>
-                ) : null}
-                <span className="text-review" aria-hidden="true">→</span>
-                <span className="rounded-full border border-line px-2 py-0.5 font-medium text-ink2">
-                  {view.adaptive.normalTarget} normal
-                </span>
-              </div>
+            <li key={view.id} className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink2">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
+              <span className="ml-2 font-medium text-ink">{view.name}: </span>
+              {state === "protect" && !targetUnreachable ? (
+                <>this week {floor} is enough; the goal stays {normalTarget}.</>
+              ) : null}
+              {state === "protect" && targetUnreachable ? (
+                <>
+                  {normalTarget} is out of reach this week — {floor === 1 ? "1 still counts" : `${floor} is a real week`}. The goal
+                  stays {normalTarget}.
+                </>
+              ) : null}
+              {state === "recover" ? (
+                <>
+                  rebuilding — {floor} this week
+                  {nextFloor !== null && nextFloor < normalTarget ? `, then ${nextFloor}, then ${normalTarget}` : ""}.
+                </>
+              ) : null}
             </li>
           );
         })}
       </ul>
+      {notes.length > 0 ? (
+        <ul className="space-y-2">
+          {notes.map(({ view, note }) => (
+            <li key={`pace-${view.id}`} className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink3">
+              <span className="ml-2">{note}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }

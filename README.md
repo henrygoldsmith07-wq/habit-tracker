@@ -18,17 +18,35 @@ it happened. So Habit:
   habit. The weekly bar is what moves, and streaks are counted in weeks met,
   not days chained.
 - **keeps a week's streak alive until the week is over.** A habit short of its
-  target on Wednesday hasn't broken anything yet.
+  target on Wednesday hasn't broken anything yet. The History tab draws the
+  current week as still open, never as a result.
 - **archives rather than deletes.** A habit you dropped can be restored with
   its whole history; deletion is explicit and two-click.
-- **shows the history, not a score.** The 8-week table is counts vs target per
-  week — information, not judgement.
-- **adapts the minimum, not the ambition.** When the current week falls behind
-  the recent pace, Habit detects a difficult stretch and creates a temporary
-  floor. A 4-day target can become a 2-day floor for that week while the
-  long-term target stays 4. When things normalise, the floor steps back up:
-  2 → 3 → 4.
-- **records resilience, not just perfection.** The resilience ledger distinguishes a target met, a difficult week kept alive by any check-in, and an empty week.
+- **shows the history, not a score.** The history table is counts vs target per
+  week — information, not judgement. It reports the *weekly* record, not the
+  longest run of consecutive days: a steady 3×/week habit has a daily best of
+  1 and a weekly record of twenty, and only the second is a true fact about it.
+- **adapts the minimum, not the ambition.** When the current week falls behind,
+  Habit detects a difficult stretch and creates a temporary floor. A 4-day
+  target can become a 2-day floor for that week while the long-term target
+  stays 4. When things normalise, the floor steps back up: 2 → 3 → 4.
+- **only calls a week difficult when it really is.** "Behind pace" is measured
+  against the shape of *your own* recent weeks, so a habit kept on Saturday and
+  Sunday is not branded a failure on a Tuesday. A floor is also capped at what
+  the days that remain can actually deliver — the app will never promise "3 this
+  week" on a Saturday when three are no longer possible, and says plainly when
+  the target has become out of reach.
+- **records resilience, not just perfection.** The resilience ledger
+  distinguishes a target met, a difficult week kept alive by any check-in, and
+  an empty week — and records whether the habit *came back* after an empty one,
+  how long it stayed alive, and what its longest gap was. Survival alone cannot
+  tell a restart from a drift-away.
+- **always answers "what now?"** Each habit shows one plain sentence: what is
+  still owed, how many days remain, or — when the week is met — "nothing more
+  needed until Sunday." It is arithmetic, never a reward.
+- **names the sustainable pace when a target stops fitting.** If several recent
+  weeks land below your target, Habit says what your weeks have actually been
+  averaging and points at Manage. It never lowers your goal behind your back.
 
 The objective is simple: never let a difficult week turn into abandonment.
 The adaptive floor is derived from the weekly log, so there is no second target
@@ -110,13 +128,123 @@ filesystem the platform discards.
 
 ## Scheduling semantics
 
-The unit of record is your **local calendar day** (DST-immune arithmetic); a
-week runs Sunday–Saturday. Streaks count **consecutive weeks meeting the
-target**, with the current week alive until it ends — so a 3×/week habit can
-actually carry a streak. Offline edits queue locally and replay oldest-first;
-a direct online write supersedes stale queued ones, deletes purge everything
-queued about that habit, and a write failing five times is dropped instead of
-blocking the queue. See `src/lib/sync.ts` for the documented rules.
+The unit of record is your **local calendar day** (DST-immune arithmetic). A
+week runs **Sunday–Saturday by default**, and which weekday starts it is a
+setting (Manage tab → "Week starts on") applied consistently to history,
+resilience, streaks and the adaptive plan.
+
+Streaks count **consecutive weeks meeting the target**, with the current week
+alive until it ends — so a 3×/week habit can actually carry a streak.
+
+### History is never rewritten
+
+A weekly target is a **schedule, not a number**. Each change appends a row to
+`habit_targets` `(habit_id, effective_from, target_per_week)`, and a week is
+judged by the version in force when that week *started*. So:
+
+- Raising 3/week to 5/week leaves three weeks of exactly 3 as three met weeks.
+- Lowering 5/week to 3/week does not retroactively credit weeks kept at 3.
+- A change made mid-week applies from the next week — the only defensible
+  reading, since the week had already begun under the old goal.
+
+`habits.target_per_week` remains as the current value so existing reads stay
+cheap; the schedule is the source of truth.
+
+### Pauses are not failures
+
+Archiving a habit opens an interval in `habit_pauses`; restoring closes it.
+Weeks inside one are **excluded**, not counted as zeros — an intentional eight
+week break does not produce an eight week "failure gap", a comeback nobody owed,
+or an adaptive floor recovered from weeks you were not trying. A week is
+excluded only when at least 4 of its 7 days were paused, so a break that clips a
+week does not erase it. The pause rule lives in `updateHabit`, so no caller can
+archive a habit without recording it.
+
+Exports carry target history and pauses, so a restore keeps the meaning of every
+past week.
+
+### Offline
+
+Offline edits queue locally and replay oldest-first; a direct online write
+supersedes stale queued ones, deletes purge everything queued about that habit,
+and a write failing five times is dropped instead of blocking the queue. See
+`src/lib/sync.ts` for the documented rules.
+
+### Reading a habit
+
+`src/lib/insights.ts` derives observations from the check-in log with no model
+and no network call: typical week, usual day, where in the week it lands, how
+often you return after an empty week, whether the goal sits above your recent
+pace, and whether your weeks vary. Each states the numbers behind it, and below
+four observed weeks it returns **nothing** rather than a sentence about two data
+points. See "What it refuses to say" in its header for the rules.
+
+A check-in can also carry an optional quantity — miles run, pages read — and a
+short note. Both are display-only and never scored: no streak, floor, target,
+resilience, or insight reads them. `src/lib/amounts.ts` turns the logged
+quantities into a plain readout (times logged, typical, best, total) and, once
+there are enough of them, a neutral rising/steady/falling comparison of recent
+versus earlier amounts — description, never judgement.
+
+### A habit's own words
+
+A habit can carry one short line explaining why it exists, in the person's own
+words. It is shown on the check-in screen only when that habit is in trouble —
+when a floor is active or nothing has been logged yet this week — because that
+is the moment a number stops being enough and the alternative is showing it
+always, where it becomes clutter.
+
+It is display-only, like the check-in columns: no streak, floor, target,
+resilience, or insight rule reads it, and it is never used to judge, rank, or
+prompt anyone. It travels with an export so a restore keeps it.
+
+### A week in review
+
+Once a week has closed, Habit looks back at it on purpose. The morning a new
+week opens — and for the rest of that week, until it is dismissed — the Check-in
+tab opens with a short reading of how the previous week actually ended: habit by
+habit, against the target each was *kept against*, not today's. It reuses the
+history table's own words, so a week reads the same here as it does there:
+
+- **met target** — reached that week's bar (the bar in force that week).
+- **kept alive below it** — at least one check-in, short of the target.
+- **went empty** — no check-ins. Presented as information, never a verdict.
+- **set aside** — inside a deliberate pause, so not a record at all.
+
+It also surfaces the two facts the product's thesis turns on: whether a comeback
+followed an empty week (aggregated across habits), and — for a habit that went
+quiet — the reason the person wrote for it, shown back to them at exactly the
+"week that went badly" it was saved for. Every line carries the numbers behind
+it. None of it is scored, and none of it carries into the new week: closing the
+panel is remembered, so it appears once per week and never blocks the current
+week's work. A week nothing can be said about (a brand-new account, or one with
+no habits old enough to have a previous week) shows nothing rather than a
+placeholder.
+
+Because the ledger and the week-in-review both need history, a new account
+would otherwise see none of this for weeks and arrive with a daily-streak
+tracker's expectations. So the landing page *shows* a labelled example week
+before any account exists, and the Check-in tab carries a one-time primer that
+teaches the weekly model until the resilience ledger wakes for real.
+
+### Habit ordering
+
+Check-in and Manage list habits in a stored order (`sort_order`, present since
+the first migration). Manage has up/down controls to arrange them by what
+matters most; the order is a display concern persisted through `PATCH
+/api/habits`, and it applies to the Check-in tab at once. With at most five
+active habits, order is the cheapest prioritisation there is.
+
+### Plan the week (optional, forward-looking)
+
+Everything else in Habit is retrospective — this is the deliberate exception.
+Toggle "Plan this week" in Manage and the Check-in tab gains a quiet panel
+where each habit's days can be sketched for *this week only*: "If everything
+goes well, this is the week I'd like." It is a rehearsal, not a commitment:
+picks live on this device, expire with the week, and are *never* compared
+against the actual log — there is no "missed your plan" state, no score, no
+notification of any kind, and carrying the shape forward is a button (seeded
+from last week's actual days) rather than an assumption.
 
 ## Deleting data
 
@@ -124,6 +252,16 @@ blocking the queue. See `src/lib/sync.ts` for the documented rules.
 - **Delete account** removes all habits/check-ins/sessions plus the user row
   and reports how many habits were removed. The local footprint (Pulse
   mirror, consent flag, offline queue, cache) is wiped too.
+
+## Taking your log with you
+
+"Backup & restore" exports two formats from the same bundle, so they can
+never disagree: versioned **JSON** (habits, check-ins, target history,
+pauses, settings) is the restore format — importing it merges faithfully;
+**CSV** (one row per check-in: habit, day, completion, amount, note) is the
+analysis format, opening in any spreadsheet. CSV deliberately cannot be
+re-imported: a restore must carry the target schedule and pauses, or every
+past week would be re-scored against today's goal.
 
 ## Pulse connection
 
@@ -136,6 +274,31 @@ mirrored to `localStorage` (`habit-tracker-state-v1`) with a `schemaVersion`
 recording timezone for event provenance. Turning it off deletes the mirror
 and sets the flag Pulse checks — the flow stops at the source. No database
 credentials are shared; Pulse reads only what this device's browser holds.
+
+## Optional habit categories (the only third-party call)
+
+Habit can label your habits with a category (study, exercise, sleep, …) for
+organisation only. Two paths, and it is worth being precise about which is
+which:
+
+- **On-device keywords, always.** A name is matched against a small local
+  keyword list. Nothing is sent anywhere. This is the whole feature when the
+  toggle below is off.
+- **classifier.dev, only if you explicitly opt in.** The Manage tab has a
+  "Habit categories" toggle, **off by default**. While on, habit *names* the
+  local keyword match could not place are sent to `classifier.dev` through a
+  validating proxy. Turning it off deletes every stored label.
+
+What is never sent, in either mode: check-ins, targets, streaks, floors,
+exports, ids, or any telemetry. Categories are display-only and are never read
+by streak maths, adaptive floors, or the resilience ledger — there is a test
+that fails if that ever changes. Nothing needs to be configured: with no env
+vars set the cloud path is present but dormant, and stays dormant until you
+flip the toggle.
+
+Full boundary, including the guarantees table and the env vars
+(`CLASSIFIER_API_KEY`, `CLASSIFIER_TIER`, …), is in
+[`docs/CLASSIFIER.md`](docs/CLASSIFIER.md).
 
 ## Tests
 
@@ -151,17 +314,22 @@ Pulse mirror contract, import/export robustness, backend data isolation
 (cross-user access attempts through the query layer), auth primitives, and the
 behaviour of an unreachable database. Everything touching the backend runs
 against in-process PGlite, so the suite needs no database service and can
-never reach a real one. E2E drives the real app end-to-end — signup,
-check-ins, offline replay, multi-tab sync — against a throwaway Postgres
-service in CI, so the browser matrix exercises the same driver production uses.
+never reach a real one. `tests/migrations.test.ts` additionally executes every
+file in `supabase/migrations/` against PGlite and asserts the tables, the
+target-version backfill and that an anonymous role cannot read habit data — a
+migration that does not apply is caught in the unit suite rather than at first
+habit creation in CI. E2E drives the real app end-to-end — signup, check-ins,
+offline replay, multi-tab sync — against a throwaway Postgres service in CI,
+which applies all migrations in filename order.
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` | Next.js dev server / production build |
+| `npm start` | Serves the production build (run `build` first; needs `DATABASE_URL` like any server run) |
 | `npm run verify` | Lint + TypeScript + unit tests — the explicit verification gate (CI runs this) |
 | `npm run lint` / `typecheck` | ESLint and `tsc --noEmit` individually |
-| `npm test` | Unit tests |
+| `npm test` / `test:watch` | Unit tests, once or in watch mode |
 | `npm run test:security` | Security self-audit of auth, isolation, headers, config |
-| `npm run e2e` | Playwright smoke/auth/offline/multi-tab/a11y across the browser matrix |
+| `npm run e2e` | Playwright smoke/auth/offline/multi-tab/a11y across the browser matrix (run `e2e:install` first on a fresh checkout to fetch the browsers) |
