@@ -1,5 +1,3 @@
-"use client";
-
 import { normaliseSchedule, type HabitSchedule } from "./schedule";
 import type { DbHabit } from "./types";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { addDays, WEEK_START_LABELS, type WeekStart } from "./date";
 
 /**

@@ -30,7 +30,13 @@ export default defineConfig({
     command: "npm run dev",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    // The first request compiles the whole app. On a network-backed checkout
+    // (OneDrive, a container mount) that cold compile has been measured at
+    // over four minutes, which the old 120s budget could not cover — the run
+    // died with "Timed out waiting 120000ms from config.webServer" before a
+    // single test ran. This is a boot budget, not a test budget: it changes
+    // how long the server may take to start, not what any test allows.
+    timeout: 600_000,
     env: {
       // Throwaway database so runs never see each other's accounts.
       //
