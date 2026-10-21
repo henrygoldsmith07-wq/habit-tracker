@@ -20,6 +20,20 @@ const sync = read("src/lib/sync.ts");
 const db = read("src/lib/db.ts");
 
 /**
+ * The source with its comments and line breaks removed.
+ *
+ * A write path is asserted by what it sends, not by how it is laid out: a
+ * reformat must not be able to fail these, and a multi-line object literal
+ * must not hide a field the test is meant to pin. The comments go too, because
+ * a comment that mentions a field is not a field.
+ */
+const code = (source: string): string =>
+  source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/.*$/gm, " ")
+    .replace(/\s+/g, " ");
+
+/**
  * A rhythm that is only written on *some* of the paths that save a habit is
  * worse than one that is never written: the form shows the person their choice,
  * the save silently discards it, and the next load contradicts what they just
@@ -32,12 +46,25 @@ describe("every write path carries the rhythm", () => {
   });
 
   it("sends it when updating online", () => {
-    // The PATCH body, not just the offline queue.
-    expect(data).toMatch(/body: JSON\.stringify\(\{ name: trimmed, target_per_week: input\.targetPerWeek, colour: input\.colour, schedule \}\)/);
+    // Both online paths: the direct PATCH, and the one a queued update is
+    // replayed through. A rhythm written on one and forgotten on the other is
+    // exactly the failure this guards, so every habit-update body is checked.
+    const bodies = code(data).match(/body: JSON\.stringify\((\{(?:[^{}]|\{[^{}]*\})*\})\)/g) ?? [];
+    const updates = bodies.filter((body) => body.includes("target_per_week"));
+    expect(updates.length, "the online habit-update bodies must be found").toBeGreaterThan(0);
+    for (const body of updates) {
+      expect(body, "an online habit update must carry the rhythm").toContain("schedule");
+    }
   });
 
   it("queues it when updating offline", () => {
-    expect(data).toMatch(/kind: "update_habit", payload: \{ id, name: trimmed, target_per_week: input\.targetPerWeek, colour: input\.colour, schedule \}/);
+    // The queued payload is built one object above the enqueue, so the rhythm
+    // is pinned where it is actually sent - and the enqueue is pinned to that
+    // object, so a payload assembled somewhere else would fail here.
+    const update = code(data).match(/const update = \{([^{}]*)\};/)?.[1] ?? "";
+    expect(update, "the queued update must be found").not.toBe("");
+    expect(update, "the queued update must carry the rhythm").toContain("schedule");
+    expect(code(data)).toContain('enqueue({ kind: "update_habit", payload: { id, ...update } })');
   });
 
   it("applies it to the optimistic row, so the UI agrees with the queue", () => {
@@ -152,7 +179,13 @@ describe("the habit form", () => {
     // A Monday-start account was told "your week runs from Sunday".
     expect(form).toContain("WEEK_START_LABELS[weekStart]");
     expect(form).not.toContain("WEEK_START_LABELS[0]");
-    expect(form).toContain("weekStart = 0");
+    // The boundary arrives as a required prop, from the account's own setting.
+    // It used to default to 0 - Sunday - which is precisely the hard-coded
+    // Sunday this test exists to prevent: a wrong answer, silently, for anyone
+    // whose week did not start on Sunday. A missing prop is now a failure to
+    // pass one, not a guess.
+    expect(form).not.toContain("weekStart = 0");
+    expect(form).toContain("weekStart: WeekStart;");
   });
 
   it("accepts an optional effort and unit without demanding one", () => {

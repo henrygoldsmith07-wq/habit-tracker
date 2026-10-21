@@ -79,17 +79,18 @@ export function HabitForm({ initial, submitLabel = "Add habit", today, weekStart
   );
   const [colour, setColour] = useState(initial?.colour ?? COLOURS[0]!);
   const [why, setWhy] = useState(initial?.why ?? "");
-  // Changing the bar is the single most consequential edit in this app, so it
-  // states its own consequence rather than leaving the person to guess whether
-  // last month is about to be re-scored: it is not, and here is when it lands.
-  const targetChanged = initial !== undefined && targetPerWeek !== initial.targetPerWeek;
-  const effectiveDay = targetChangeEffectiveDay(today, weekStart);
 
   // A rhythm implies its own weekly count, but only as a *starting* value.
   // Once someone has saved, changing days is an edit they made deliberately,
   // and the bar stays whatever they last chose rather than sliding under them.
   const implied = weeklyTargetFor(schedule);
   const [targetPerWeek, setTargetPerWeek] = useState(initial?.targetPerWeek ?? implied ?? 3);
+
+  // Changing the bar is the single most consequential edit in this app, so it
+  // states its own consequence rather than leaving the person to guess whether
+  // last month is about to be re-scored: it is not, and here is when it lands.
+  const targetChanged = initial !== undefined && targetPerWeek !== initial.targetPerWeek;
+  const effectiveDay = targetChangeEffectiveDay(today, weekStart);
 
   const setKind = (kind: ScheduleKind): void => {
     const next = normaliseSchedule({ ...schedule, kind });

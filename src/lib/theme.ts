@@ -1,5 +1,7 @@
 "use client";
 
+import { THEME_STORAGE_KEY } from "./themeScript";
+
 /**
  * Theme preference: light, dark, or follow the OS.
  *
@@ -11,11 +13,13 @@
  * The preference is a device concern, not account state — it lives in
  * localStorage, which keeps sign-in and the app shell in sync without a
  * round-trip, and means the choice survives before the session is known.
+ *
+ * The constants it shares with the server live in `./themeScript`, which has no
+ * client boundary: a Server Component renders the bootstrap into the document
+ * and cannot take a value across this one.
  */
 
 export type ThemePreference = "light" | "dark" | "system";
-
-export const THEME_STORAGE_KEY = "habit-theme";
 
 /**
  * Fired whenever the preference changes, so anything that renders it can
@@ -72,13 +76,3 @@ export function setTheme(preference: ThemePreference): void {
     // Nothing to tell in a non-DOM environment; applying already happened.
   }
 }
-
-/**
- * The no-flash bootstrap, run as an inline script before the page paints. Kept
- * as a self-contained string because it must execute with no module graph and
- * no hydration — anything that waited for React would show a light flash to
- * every dark-mode visitor.
- */
-export const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem(${JSON.stringify(
-  THEME_STORAGE_KEY,
-)});var d=p?p==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
