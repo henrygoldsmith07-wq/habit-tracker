@@ -18,7 +18,7 @@ test.describe("authenticated Check-in tab", () => {
     await prompt.getByRole("button", { name: "Add my first habit" }).click();
 
     // The prompt dismisses itself — it is not a gate in front of the app.
-    await expect(prompt).toBeHidden();
+    await expect(prompt).toBeHidden({ timeout: 15_000 });
 
     await addHabitViaUi(page, "Read 20 pages");
 

@@ -10,7 +10,9 @@ test.describe("offline replay", () => {
     await page.getByRole("button", { name: "Manage habits & settings" }).click();
     await page.locator("#habit-name").fill("Run");
     await page.getByRole("button", { name: "Add habit" }).click();
-    await expect(page.getByText("Run")).toBeVisible({ timeout: 15_000 });
+    // Exact: the manage form carries the hint "Your week runs from Sunday.",
+    // and a loose match on "Run" would also hit that copy.
+    await expect(page.getByText("Run", { exact: true })).toBeVisible({ timeout: 15_000 });
 
     await checkInTab(page).click();
     await page.context().setOffline(true);

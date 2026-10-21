@@ -18,6 +18,13 @@ export default defineConfig({
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
   },
+  // Assertions get a generous default. The dev server compiles routes on
+  // demand, and WebKit on a slow filesystem needs longer than the 5s default
+  // to see a page that has finished hydrating - the suite already used
+  // explicit 15s budgets in its helpers for the same reason. This only
+  // changes how long a failing assertion waits before it is called; it does
+  // not change what any test asserts.
+  expect: { timeout: 15_000 },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },

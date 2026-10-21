@@ -18,8 +18,13 @@ const PASSWORD = "e2e-password-123";
  */
 export async function gotoApp(page: Page): Promise<void> {
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/me"), { timeout: 30_000 }).catch(() => undefined),
-    page.goto("/"),
+    // Generous budgets: a navigation has to compile the route on a cold dev
+    // server, and the session read has to come back. The defaults (30s for a
+    // navigation, 5s for an assertion) are not enough for WebKit on a slow
+    // filesystem, and a timeout there reads as a product failure when it is
+    // only the machine.
+    page.waitForResponse((r) => r.url().includes("/api/me"), { timeout: 60_000 }).catch(() => undefined),
+    page.goto("/", { timeout: 60_000 }),
   ]);
 }
 
@@ -50,6 +55,10 @@ export async function addHabitViaUi(page: Page, name: string): Promise<void> {
   await nameField.or(manageLink).first().waitFor();
   if (!(await nameField.isVisible())) {
     await manageLink.click();
+    // Wait for the form to actually arrive rather than letting the fill
+    // below time out on it: switching tabs is a React re-render, and the
+    // field can land a moment later.
+    await nameField.waitFor({ state: "visible", timeout: 15_000 });
   }
 
   await nameField.fill(name);
