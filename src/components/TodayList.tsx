@@ -1,20 +1,27 @@
 "use client";
 
-import type { HabitView } from "@/lib/data";
+import type { CheckinMeta, HabitView } from "@/lib/data";
+import type { DbCheckin } from "@/lib/types";
+import { DayStrip } from "./DayStrip";
 import { AdaptiveSummary } from "./AdaptiveSummary";
 import { EveningNudgeLine } from "./EveningNudge";
 import { HabitDetail } from "./HabitDetail";
 import { nextStep } from "@/lib/nextstep";
 import { ResilienceSummary } from "./ResilienceSummary";
+import type { WeekStart } from "@/lib/date";
 
 interface TodayListProps {
   views: readonly HabitView[];
   /** The hook's rolling local day — stays correct when the tab crosses midnight. */
   today: string;
-  toggle: (habitId: string, day: string, completed: boolean) => Promise<void>;
+  /** Which weekday the week starts on, so the day strip buckets consistently. */
+  weekStart: WeekStart;
+  toggle: (habitId: string, day: string, completed: boolean, meta?: CheckinMeta) => Promise<void>;
+  /** Raw check-in rows, so each habit's note/amount for today can be shown. */
+  checkinRows: readonly DbCheckin[];
 }
 
-export function TodayList({ views, today, toggle }: TodayListProps) {
+export function TodayList({ views, today, weekStart, toggle, checkinRows }: TodayListProps) {
   if (views.length === 0) {
     return (
       <p className="rounded-xl border border-line bg-surface p-6 text-ink2">
@@ -90,7 +97,23 @@ export function TodayList({ views, today, toggle }: TodayListProps) {
                 >
                   <div className="h-full rounded-full bg-success transition-all" style={{ width: `${pct}%` }} />
                 </div>
-                <HabitDetail view={view} />
+                {/* Backfill any earlier day of this week — the ✓ above only ever
+                    logs today, and forgetting a Tuesday should be recoverable. */}
+                <DayStrip view={view} today={today} weekStart={weekStart} toggle={toggle} />
+                {/* The reason this habit exists, shown only when it is in
+                    trouble. A floor active or nothing logged yet is exactly the
+                    moment the number stops being enough, and the alternative to
+                    showing it here is showing it always — where it is clutter. */}
+                {view.why.trim().length > 0 && view.adaptive.state !== "steady" ? (
+                  <p className="mt-1 text-sm italic text-ink2">Why: {view.why.trim()}</p>
+                ) : null}
+                <HabitDetail
+                  view={view}
+                  today={today}
+                  weekStart={weekStart}
+                  checkinRows={checkinRows}
+                  onSaveMetaFor={(day, meta) => toggle(view.id, day, true, meta)}
+                />
               </div>
             </li>
           );

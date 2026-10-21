@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { addDays, lastNDays, msUntilNextLocalMidnight, startOfWeekISO, toISODate, todayISO, isValidISODate } from "../src/lib/date";
+import {
+  addDays,
+  correctableDays,
+  lastNDays,
+  loggableDaysOfWeek,
+  monthDayLabel,
+  msUntilNextLocalMidnight,
+  startOfWeek,
+  startOfWeekISO,
+  toISODate,
+  todayISO,
+  weekdayOf,
+  isValidISODate,
+} from "../src/lib/date";
 
 describe("date helpers", () => {
   it("formats a date in the local calendar", () => {
@@ -30,6 +43,115 @@ describe("date helpers", () => {
     expect(days).toHaveLength(7);
     expect(days[0]).toBe("2025-06-28");
     expect(days.at(-1)).toBe("2025-07-04");
+  });
+
+  it("reads the weekday without consulting the host timezone", () => {
+    expect(weekdayOf("2025-07-06")).toBe(0); // Sunday
+    expect(weekdayOf("2025-07-09")).toBe(3); // Wednesday
+    expect(weekdayOf("2025-07-12")).toBe(6); // Saturday
+  });
+});
+
+describe("loggable days of a week", () => {
+  // A day-picker for backfilling a note/amount after the fact. Future days must
+  // never be offered: a week cannot be filled forward.
+
+  it("offers every day from the week start up to and including today", () => {
+    // 2025-07-09 is a Wednesday; Sunday-start week runs 07-06 .. 07-09.
+    expect(loggableDaysOfWeek("2025-07-09", 0)).toEqual([
+      "2025-07-06",
+      "2025-07-07",
+      "2025-07-08",
+      "2025-07-09",
+    ]);
+  });
+
+  it("is just today when today is the first day of the week", () => {
+    expect(loggableDaysOfWeek("2025-07-06", 0)).toEqual(["2025-07-06"]);
+  });
+
+  it("is the whole week when today is the last day of the week", () => {
+    const days = loggableDaysOfWeek("2025-07-12", 0);
+    expect(days).toHaveLength(7);
+    expect(days[0]).toBe("2025-07-06");
+    expect(days.at(-1)).toBe("2025-07-12");
+  });
+
+  it("respects a mid-week start day", () => {
+    // Monday start on the same Wednesday yields Mon, Tue, Wed.
+    expect(loggableDaysOfWeek("2025-07-09", 1)).toEqual(["2025-07-07", "2025-07-08", "2025-07-09"]);
+  });
+
+  it("crosses month and year boundaries correctly", () => {
+    // 2025-01-01 is a Wednesday; its Sunday-start week begins in 2024.
+    expect(loggableDaysOfWeek("2025-01-01", 0)).toEqual([
+      "2024-12-29",
+      "2024-12-30",
+      "2024-12-31",
+      "2025-01-01",
+    ]);
+  });
+
+  it("never offers a future day, whatever the day or week start", () => {
+    for (const iso of ["2025-07-06", "2025-07-09", "2025-12-31", "2024-02-28"]) {
+      for (const weekStart of [0, 1, 2, 3, 4, 5, 6] as const) {
+        const days = loggableDaysOfWeek(iso, weekStart);
+        expect(days.length).toBeGreaterThan(0);
+        expect(days.at(-1)).toBe(iso);
+        expect(days[0]).toBe(startOfWeek(iso, weekStart));
+        for (const day of days) expect(day <= iso).toBe(true);
+        // Strictly ascending, so the picker's order is week order.
+        for (let i = 1; i < days.length; i += 1) expect(days[i]! > days[i - 1]!).toBe(true);
+      }
+    }
+  });
+
+  it("names a day as month and day", () => {
+    expect(monthDayLabel("2025-08-12")).toBe("Aug 12");
+    expect(monthDayLabel("2025-01-01")).toBe("Jan 1");
+    expect(monthDayLabel("2024-12-31")).toBe("Dec 31");
+  });
+});
+
+describe("correctable days of a past week", () => {
+  // Backfilling history. Two edges must never be offered, or the app invites a
+  // check-in that could not have been real.
+
+  it("offers the days up to today, never a day still in the future", () => {
+    // 2025-07-09 is a Wednesday; its Sunday-start week runs 07-06 .. 07-12.
+    expect(correctableDays("2025-07-06", "2025-07-09", "2025-01-01")).toEqual([
+      "2025-07-06",
+      "2025-07-07",
+      "2025-07-08",
+      "2025-07-09",
+    ]);
+  });
+
+  it("offers the whole week once it has ended", () => {
+    const days = correctableDays("2025-07-06", "2025-08-01", "2025-01-01");
+    expect(days).toHaveLength(7);
+    expect(days.at(-1)).toBe("2025-07-12");
+  });
+
+  it("excludes days from before the habit existed", () => {
+    // Habit created on the Wednesday: Mon and Tue predate it.
+    expect(correctableDays("2025-07-06", "2025-07-09", "2025-07-08")).toEqual([
+      "2025-07-08",
+      "2025-07-09",
+    ]);
+  });
+
+  it("returns nothing when the week is entirely in the future", () => {
+    expect(correctableDays("2025-07-06", "2025-07-02", "2025-01-01")).toEqual([]);
+  });
+
+  it("returns nothing when the week predates the habit", () => {
+    expect(correctableDays("2025-07-06", "2025-08-01", "2025-08-04")).toEqual([]);
+  });
+
+  it("stays chronological and within the week across boundaries", () => {
+    const days = correctableDays("2024-12-29", "2025-01-02", "2024-12-01");
+    expect(days).toEqual(["2024-12-29", "2024-12-30", "2024-12-31", "2025-01-01", "2025-01-02"]);
   });
 });
 

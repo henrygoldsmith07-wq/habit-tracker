@@ -17,9 +17,10 @@ const TIMEOUT_MS = (() => {
  * opt-in header (X-Category-Opt-In: 1). Batches capped at MAX_BATCH.
  */
 export async function POST(req: NextRequest) {
-  const { user, denial } = await requireUser(req);
+  // Auth is still required (the denial carries the 401/403/503); the user row
+  // itself is unused here because classification touches no stored data.
+  const { denial } = await requireUser(req);
   if (denial) return denial;
-  if (!user) return json({ error: "Not authenticated" }, 401);
   if (req.headers.get("x-category-opt-in") !== "1") {
     return json({ error: "Category cloud classification needs explicit opt-in." }, 403);
   }

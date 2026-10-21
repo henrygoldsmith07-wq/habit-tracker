@@ -21,6 +21,7 @@
  * migrate() for PGlite and by a Supabase migration for the real server.
  */
 import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { localDayOf } from "./date";
 import { DEFAULT_SCHEDULE, type HabitSchedule } from "./schedule";
@@ -40,15 +41,16 @@ export interface UserRow {
  * A habit as the database returns it.
  *
  * Named for the code that reads rows, and a single definition rather than a
- * parallel copy of DbHabit — the two drifted the moment scheduling added
+ * parallel copy of DbHabit - the two drifted the moment scheduling added
  * columns, which is exactly the kind of duplication that makes a schema change
  * look like it touches more files than it should.
  *
  * The rhythm columns are optional because there are genuinely rows without
- * them: habits written before migration 0003, and local mirrors cached by an
- * older build. Every read path goes through `scheduleFromRow`, which treats an
- * absent value as the flexible weekly habit that every pre-migration habit
- * actually was — so "missing" is a state the app handles rather than a bug.
+ * them: habits written before the rhythm migration, and local mirrors cached
+ * by an older build. Every read path goes through `scheduleFromRow`, which
+ * treats an absent value as the flexible weekly habit that every pre-migration
+ * habit actually was - so "missing" is a state the app handles rather than a
+ * bug.
  */
 export type HabitRow = DbHabit;
 
@@ -57,6 +59,20 @@ export interface CheckinRow {
   habit_id: string;
   day: string;
   completed: boolean;
+  /**
+   * Optional quantity attached to a check-in (e.g. miles run, pages read).
+   * NULL for a plain boolean check-in so existing reads — which count DISTINCT
+   * completed days — are unchanged. Display-only: no streak, floor, target,
+   * resilience, or insight rule reads it.
+   */
+  value: number | null;
+  /**
+   * Optional short free-text note on a check-in. Display-only: no streak,
+   * floor, target, resilience, or insight rule reads it. This is the key
+   * invariant — the honest ledger measures *days completed*, never *how you
+   * felt*.
+   */
+  note: string | null;
   created_at: string;
 }
 
@@ -126,6 +142,7 @@ const SCHEMA = `
     colour text not null default '#6366f1' check (colour ~ '^#[0-9A-Fa-f]{6}$'),
     sort_order integer not null default 0,
     archived boolean not null default false,
+    why text not null default '' check (char_length(why) <= 200),
     created_at text not null
   );
   create index if not exists habits_user_idx on habits (user_id, sort_order, created_at);
@@ -134,6 +151,8 @@ const SCHEMA = `
     habit_id text not null references habits (id) on delete cascade,
     day text not null check (day ~ '^\\d{4}-\\d{2}-\\d{2}$'),
     completed boolean not null default true,
+    value numeric null check (value >= 0),
+    note text null check (char_length(btrim(note)) between 1 and 500),
     created_at text not null,
     unique (habit_id, day)
   );
@@ -206,6 +225,14 @@ async function openPostgres(url: string): Promise<Driver> {
 async function openPglite(): Promise<Driver> {
   const { PGlite } = await import("@electric-sql/pglite");
   const target = pglitePath();
+  if (target !== "memory://") {
+    // PGlite's NodeFS adapter creates exactly one directory level, so a nested
+    // data path whose parent does not exist yet (`.next-e2e/pgdata` on a fresh
+    // checkout, for instance) fails with ENOENT — which surfaces as every
+    // authenticated request returning "cannot reach the database". Creating the
+    // tree here makes the file-backed fallback work wherever it is pointed.
+    await mkdir(path.dirname(path.resolve(target)), { recursive: true });
+  }
   const db = target === "memory://" ? new PGlite() : new PGlite(target);
   await db.exec(SCHEMA);
   return {
@@ -282,9 +309,26 @@ export function toClient(h: HabitRow): ClientHabit;
 export function toClient(c: CheckinRow): ClientCheckin;
 export function toClient(row: HabitRow | CheckinRow): ClientHabit | ClientCheckin {
   if ("target_per_week" in row) {
-    return { ...row, archived: Boolean(row.archived), sort_order: Number(row.sort_order) };
+    return {
+      ...row,
+      // `why` is empty for a habit whose row predates the column migration, and
+      // NULL would mean a third state — normalising here keeps every consumer a
+      // plain string.
+      why: (row as HabitRow).why ?? "",
+      archived: Boolean(row.archived),
+      sort_order: Number(row.sort_order),
+    };
   }
-  return { ...row, completed: Boolean(row.completed) };
+  // `value` is a Postgres `numeric`, which the driver returns as a string (or
+  // null). Normalising here keeps every consumer a number-or-null, so no route
+  // or component has to remember the column's wire type.
+  const checkin = row as CheckinRow;
+  return {
+    ...checkin,
+    completed: Boolean(checkin.completed),
+    value: checkin.value == null ? null : Number(checkin.value),
+    note: checkin.note ?? null,
+  };
 }
 
 // ---------- users & sessions (auth-server owns hashing/token logic) ----------
@@ -372,6 +416,8 @@ export async function insertHabit(
     target_per_week: number;
     colour: string;
     sort_order?: number;
+    /** The person's own reason for this habit, capped short. Defaults to none. */
+    why?: string;
     /**
      * The habit's creation day in the *person's* local calendar. The caller
      * supplies it because the app's unit of record is the user's local day, and
@@ -383,45 +429,65 @@ export async function insertHabit(
   },
   client?: Queryable,
 ): Promise<HabitRow> {
-  const sortOrder = input.sort_order ?? (await listHabits(userId)).length;
-  const created_at = new Date().toISOString();
-  const rhythm = input.schedule ?? DEFAULT_SCHEDULE;
-  const row: HabitRow = {
-    id: randomUUID(),
-    user_id: userId,
-    name: input.name,
-    target_per_week: input.target_per_week,
-    colour: input.colour,
-    sort_order: sortOrder,
-    archived: false,
-    created_at,
-    ...scheduleToRow(rhythm),
+  // Row and first target version move together in one transaction when the
+  // caller did not supply one: a failure between them would leave a habit
+  // with no bar for its own first week. Everything inside runs on the SAME
+  // connection - no base-driver queries mid-transaction. PGlite wedges when a
+  // base query interleaves with an open transaction, so the sort-order count
+  // is inlined on `tx` rather than read through `listHabits`.
+  const run = async (tx: Queryable): Promise<HabitRow> => {
+    let sortOrder = input.sort_order;
+    if (sortOrder === undefined) {
+      const counted = await query<{ count: string }>(
+        "select count(*) as count from habits where user_id = $1",
+        [userId],
+        tx,
+      );
+      sortOrder = Number(counted[0]?.count ?? 0);
+    }
+    const created_at = new Date().toISOString();
+    const rhythm = input.schedule ?? DEFAULT_SCHEDULE;
+    const row: HabitRow = {
+      id: randomUUID(),
+      user_id: userId,
+      name: input.name,
+      target_per_week: input.target_per_week,
+      colour: input.colour,
+      sort_order: sortOrder,
+      archived: false,
+      why: input.why?.trim().slice(0, 200) ?? "",
+      created_at,
+      ...scheduleToRow(rhythm),
+    };
+    const createdDay = input.createdDay ?? localDayOf(created_at);
+    await query(
+      `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at,
+         schedule_kind, schedule_days, interval_days, duration_minutes, target_quantity, unit_label, preferred_time)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+      [
+        row.id,
+        row.user_id,
+        row.name,
+        row.target_per_week,
+        row.colour,
+        row.sort_order,
+        row.archived,
+        row.why ?? "",
+        row.created_at,
+        // Same order as SCHEDULE_COLUMNS above, which is the order
+        // scheduleToRow returns. tests/scheduling-ui.test.ts pins all three
+        // together, so a column added in the wrong place fails loudly.
+        ...Object.values(scheduleToRow(rhythm)),
+      ],
+      tx,
+    );
+    // Every habit has a target from the day it existed, so no historical week is
+    // ever left without a bar to be judged against.
+    await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, tx);
+    return row;
   };
-  const createdDay = input.createdDay ?? localDayOf(created_at);
-  await query(
-    `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at,
-       schedule_kind, schedule_days, interval_days, duration_minutes, target_quantity, unit_label, preferred_time)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-    [
-      row.id,
-      row.user_id,
-      row.name,
-      row.target_per_week,
-      row.colour,
-      row.sort_order,
-      row.archived,
-      row.created_at,
-      // Same order as SCHEDULE_COLUMNS above, which is the order
-      // scheduleToRow returns. tests/scheduling-ui.test.ts pins all three
-      // together, so a column added in the wrong place fails loudly.
-      ...Object.values(scheduleToRow(rhythm)),
-    ],
-    client,
-  );
-  // Every habit has a target from the day it existed, so no historical week is
-  // ever left without a bar to be judged against.
-  await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, client);
-  return row;
+  if (client) return run(client);
+  return withTransaction(run);
 }
 
 /** Returns the updated row, or undefined when the habit is not the caller's. */
@@ -429,7 +495,7 @@ export async function updateHabit(
   userId: string,
   habitId: string,
   fields: Partial<
-    Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived">
+    Pick<HabitRow, "name" | "target_per_week" | "colour" | "sort_order" | "archived" | "why">
   > & { schedule?: HabitSchedule },
   options: { effectiveDay?: string; client?: Queryable } = {},
 ): Promise<HabitRow | undefined> {
@@ -437,7 +503,7 @@ export async function updateHabit(
 
   /**
    * The scalar columns use `coalesce`, so a caller that omits one leaves it
-   * unchanged — for these, null means "not supplied", and no caller ever sets
+   * unchanged - for these, null means "not supplied", and no caller ever sets
    * one to null deliberately.
    *
    * The rhythm is the exception and is assigned directly, never coalesced:
@@ -449,7 +515,7 @@ export async function updateHabit(
    *
    * Both statements are literal. An earlier version built the SET list from
    * `${column} = $n` fragments; that is parameterised, so it was not
-   * injectable, but it broke the rule this repo's own security audit asserts —
+   * injectable, but it broke the rule this repo's own security audit asserts -
    * that SQL in db.ts is never assembled from interpolated fragments. Two
    * explicit statements are the fix that keeps that rule absolute.
    */
@@ -459,6 +525,7 @@ export async function updateHabit(
     fields.colour ?? null,
     fields.sort_order ?? null,
     fields.archived ?? null,
+    fields.why ?? null,
   ];
 
   const rows = fields.schedule
@@ -469,13 +536,14 @@ export async function updateHabit(
            colour = coalesce($5, colour),
            sort_order = coalesce($6, sort_order),
            archived = coalesce($7, archived),
-           schedule_kind = $8,
-           schedule_days = $9,
-           interval_days = $10,
-           duration_minutes = $11,
-           target_quantity = $12,
-           unit_label = $13,
-           preferred_time = $14
+           why = coalesce($8, why),
+           schedule_kind = $9,
+           schedule_days = $10,
+           interval_days = $11,
+           duration_minutes = $12,
+           target_quantity = $13,
+           unit_label = $14,
+           preferred_time = $15
          where id = $1 and user_id = $2
          returning *`,
         [habitId, userId, ...scalars, ...Object.values(scheduleToRow(fields.schedule))],
@@ -488,7 +556,8 @@ export async function updateHabit(
              target_per_week = coalesce($4, target_per_week),
              colour = coalesce($5, colour),
              sort_order = coalesce($6, sort_order),
-             archived = coalesce($7, archived)
+             archived = coalesce($7, archived),
+             why = coalesce($8, why)
            where id = $1 and user_id = $2
            returning *`,
           [habitId, userId, ...scalars],
@@ -500,7 +569,6 @@ export async function updateHabit(
           [habitId, userId],
           client,
         );
-
   const updated = rows[0];
   if (!updated) return undefined;
 
@@ -522,6 +590,21 @@ export async function updateHabit(
     await endPause(userId, habitId, options.effectiveDay ?? localDayOf(new Date().toISOString()), client);
   }
   return updated;
+}
+
+/**
+ * Sets the display order of the caller's habits to `orderedIds`, index by
+ * index. Only ids the caller owns are touched: a foreign or unknown id simply
+ * updates no row, so a stale client posting an old order can never reorder
+ * someone else's list. Wrapped in a transaction so a failure midway cannot
+ * leave two habits sharing a sort_order.
+ */
+export async function setHabitOrder(userId: string, orderedIds: readonly string[]): Promise<void> {
+  await withTransaction(async (tx) => {
+    for (const [index, id] of orderedIds.entries()) {
+      await query("update habits set sort_order = $3 where id = $1 and user_id = $2", [id, userId, index], tx);
+    }
+  });
 }
 
 export async function deleteHabit(userId: string, habitId: string): Promise<boolean> {
@@ -549,6 +632,8 @@ export async function upsertImportedHabit(
     colour: string;
     sort_order: number;
     archived: boolean;
+    /** The person's own reason, carried so a restore keeps it. */
+    why?: string;
     created_at: string;
     /** Full target schedule carried by an export, oldest last. */
     targets?: TargetVersion[];
@@ -575,6 +660,7 @@ export async function upsertImportedHabit(
         colour: row.colour,
         sort_order: row.sort_order,
         archived: row.archived,
+        why: row.why,
       },
       // The incoming target is the habit's *current* value, so it is recorded
       // from its creation day — a restore must never make the person's own
@@ -639,6 +725,7 @@ async function insertHabitRow(
     colour: string;
     sort_order: number;
     archived: boolean;
+    why?: string;
     created_at: string;
     targets?: TargetVersion[];
     pauses?: PauseInterval[];
@@ -648,9 +735,9 @@ async function insertHabitRow(
   client?: Queryable,
 ): Promise<void> {
   await query(
-    `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, created_at,
+    `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at,
        schedule_kind, schedule_days, interval_days, duration_minutes, target_quantity, unit_label, preferred_time)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
     [
       row.id,
       userId,
@@ -659,6 +746,7 @@ async function insertHabitRow(
       row.colour,
       row.sort_order,
       row.archived,
+      row.why?.trim().slice(0, 200) ?? "",
       row.created_at,
       ...Object.values(scheduleToRow(row.schedule ?? DEFAULT_SCHEDULE)),
     ],
@@ -686,21 +774,46 @@ export type UpsertResult = "applied" | "unknown-habit";
  */
 export async function upsertCheckin(
   userId: string,
-  input: { habit_id: string; day: string; completed: boolean },
+  input: {
+    habit_id: string;
+    day: string;
+    completed: boolean;
+    /**
+     * Optional quantity. *Absent* the key = leave any stored value untouched
+     * (a plain ✓). *Present* = set authoritatively, so an explicit null clears.
+     */
+    value?: number | null;
+    /** Same presence semantics as `value`. */
+    note?: string | null;
+  },
   client?: Queryable,
 ): Promise<UpsertResult> {
+  // Presence is meaning, not value. `"value" in input` decides whether this call
+  // manages the column at all: absent → preserve whatever is stored (so a plain
+  // ✓ never wipes a note); present → set it, and an explicit null clears it.
+  // The `case when $::boolean` arms encode exactly that; the insert arm uses the
+  // param, which is null when the field is not being managed.
+  const manageValue = "value" in input;
+  const manageNote = "note" in input;
   const rows = await query<{ id: string }>(
-    `insert into checkins (id, habit_id, day, completed, created_at)
-     select $1, h.id, $3, $4, $5 from habits h where h.id = $2 and h.user_id = $6
-     on conflict (habit_id, day) do update set completed = excluded.completed
+    `insert into checkins (id, habit_id, day, completed, value, note, created_at)
+     select $1, h.id, $3, $4, $5, $6, $7 from habits h where h.id = $2 and h.user_id = $8
+     on conflict (habit_id, day) do update set
+       completed = excluded.completed,
+       value = case when $9::boolean then $5 else checkins.value end,
+       note = case when $10::boolean then $6 else checkins.note end
      returning id`,
     [
       randomUUID(),
       input.habit_id,
       input.day,
       input.completed,
+      input.value ?? null,
+      input.note ?? null,
       new Date().toISOString(),
       userId,
+      manageValue,
+      manageNote,
     ],
     client,
   );

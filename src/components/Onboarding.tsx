@@ -107,7 +107,11 @@ export function Onboarding({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-/** Clears the first-run prompt so it can be shown again. Used by settings. */
+/**
+ * Clears the first-run prompt so it can be shown again. Not currently called:
+ * the prompt is deliberately one-shot, so nothing in the UI re-opens it. Kept
+ * because removing it would leave the storage key with no escape hatch.
+ */
 export function resetOnboarding(): void {
   try {
     localStorage.removeItem(SEEN_KEY);

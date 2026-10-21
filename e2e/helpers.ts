@@ -44,7 +44,7 @@ export async function signIn(page: Page, email: string): Promise<void> {
   if (!res.ok()) throw new Error(`signin failed: ${res.status()}`);
 }
 
-export async function addHabitViaUi(page: Page, name: string): Promise<void> {
+export async function addHabitViaUi(page: Page, name: string, why?: string): Promise<void> {
   const nameField = page.locator("#habit-name");
   const manageLink = page.getByRole("button", { name: "Manage habits & settings" });
 
@@ -64,6 +64,7 @@ export async function addHabitViaUi(page: Page, name: string): Promise<void> {
   await nameField.fill(name);
   // Scoped by id: "Habit" also labels the section wrapper.
   await page.getByLabel("Days per week").selectOption("3");
+  if (why !== undefined) await page.getByLabel(/Why does this matter/).fill(why);
   await page.getByRole("button", { name: "Add habit" }).click();
   await expect(page.getByText(name)).toBeVisible({ timeout: 15_000 });
 }
@@ -80,4 +81,13 @@ export function checkInTab(page: Page) {
   return page
     .getByRole("navigation", { name: "Sections" })
     .getByRole("button", { name: "Check-in", exact: true });
+}
+
+/**
+ * The footer link to the Manage screen. It is only rendered when the current
+ * tab is not already Manage, so it is a reliable way back from Check-in or
+ * History (and it is the same control addHabitViaUi uses).
+ */
+export function manageTab(page: Page) {
+  return page.getByRole("button", { name: "Manage habits & settings" });
 }

@@ -54,6 +54,76 @@ describe("offline sync queue behaviour", () => {
     expect(readQueue(storage)).toEqual([]);
   });
 
+  it("carries value/note through an offline replay", async () => {
+    const storage = fakeStorage();
+    enqueue(
+      { kind: "upsert_checkin", payload: { habit_id: "h1", day: "2025-07-03", completed: true, value: 5, note: "morning run" } },
+      storage,
+    );
+    const seen: Array<{ value?: number | null; note?: string | null }> = [];
+    const adapter: SyncAdapter = {
+      ...okAdapter(),
+      upsertCheckin: (p) => {
+        seen.push({ value: p.value, note: p.note });
+        return Promise.resolve(null);
+      },
+    };
+    const run = await runSyncQueue(adapter, storage);
+    expect(run.applied).toHaveLength(1);
+    expect(seen).toEqual([{ value: 5, note: "morning run" }]);
+    expect(readQueue(storage)).toEqual([]);
+  });
+
+  // A replay must not decide which calendar day a habit came into being on, and
+  // a serverless server runs in UTC — so the client's day has to survive the
+  // queue. Without it, a habit added offline on Tuesday and replayed on
+  // Thursday would be back-dated and quietly gain two weeks of history.
+  it("carries the client's created day through an offline habit replay", async () => {
+    const storage = fakeStorage();
+    enqueue(
+      {
+        kind: "insert_habit",
+        payload: { name: "Read", target_per_week: 3, colour: "#6366f1", sort_order: 0, created_day: "2025-07-03" },
+      },
+      storage,
+    );
+    const seen: Array<{ name: string; created_day?: string }> = [];
+    const adapter: SyncAdapter = {
+      ...okAdapter(),
+      insertHabit: (p) => {
+        seen.push({ name: p.name, created_day: p.created_day });
+        return Promise.resolve({ id: "real-1" });
+      },
+    };
+    const run = await runSyncQueue(adapter, storage);
+    expect(run.applied).toHaveLength(1);
+    expect(seen).toEqual([{ name: "Read", created_day: "2025-07-03" }]);
+  });
+
+  // Same rule for a retarget: the effective day decides whether the new target
+  // lands this week or next, and only the client knows the real day.
+  it("carries the client's effective day through an offline retarget", async () => {
+    const storage = fakeStorage();
+    enqueue(
+      {
+        kind: "update_habit",
+        payload: { id: "h1", name: "Read", target_per_week: 5, colour: "#6366f1", effective_day: "2025-07-03" },
+      },
+      storage,
+    );
+    const seen: Array<{ id: string; target_per_week: number; effective_day?: string }> = [];
+    const adapter: SyncAdapter = {
+      ...okAdapter(),
+      updateHabit: (p) => {
+        seen.push({ id: p.id, target_per_week: p.target_per_week, effective_day: p.effective_day });
+        return Promise.resolve(null);
+      },
+    };
+    const run = await runSyncQueue(adapter, storage);
+    expect(run.applied).toHaveLength(1);
+    expect(seen).toEqual([{ id: "h1", target_per_week: 5, effective_day: "2025-07-03" }]);
+  });
+
   it("stops at the first retryable failure and preserves what came after", async () => {
     const storage = fakeStorage();
     enqueue({ kind: "upsert_checkin", payload: { habit_id: "h1", day: "2025-07-01", completed: true } }, storage);

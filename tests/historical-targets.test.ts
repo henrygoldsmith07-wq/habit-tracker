@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { normaliseSchedule, scheduleOf, targetForWeek, targetOn, withTarget } from "../src/lib/targets";
+import {
+  normaliseSchedule,
+  scheduleOf,
+  targetChangeEffectiveDay,
+  targetForWeek,
+  targetOn,
+  withTarget,
+} from "../src/lib/targets";
 import { weeklyStreak } from "../src/lib/streaks";
 import { resilienceProfile } from "../src/lib/resilience";
 import { adaptivePlan } from "../src/lib/adaptive";
@@ -17,6 +24,33 @@ import { addDays, startOfWeek } from "../src/lib/date";
 function weekDays(weekStart: string, offsets: readonly number[]): string[] {
   return offsets.map((o) => addDays(weekStart, o));
 }
+
+/**
+ * When a change made today actually lands. The edit form promises this out
+ * loud, so the rule is pinned here rather than left to the UI's arithmetic.
+ */
+describe("when a target change takes effect", () => {
+  // 2025-07-09 is a Wednesday; its Sunday-start week runs 07-06 .. 07-12.
+  it("defers a mid-week change to the following week", () => {
+    expect(targetChangeEffectiveDay("2025-07-09", 0)).toBe("2025-07-13");
+  });
+
+  it("applies a change made on the week's first day immediately", () => {
+    expect(targetChangeEffectiveDay("2025-07-06", 0)).toBe("2025-07-06");
+  });
+
+  it("respects a later week start", () => {
+    expect(targetChangeEffectiveDay("2025-07-09", 1)).toBe("2025-07-14");
+    expect(targetChangeEffectiveDay("2025-07-07", 1)).toBe("2025-07-07");
+  });
+
+  it("crosses month and year boundaries", () => {
+    // 2025-12-31 is a Wednesday: its week began 12-28 and the change lands on
+    // the next one, in the new year. 2025-01-01 is also a Wednesday.
+    expect(targetChangeEffectiveDay("2025-12-31", 0)).toBe("2026-01-04");
+    expect(targetChangeEffectiveDay("2025-01-01", 0)).toBe("2025-01-05");
+  });
+});
 
 describe("target schedule", () => {
   it("returns the newest version in force on a given day", () => {

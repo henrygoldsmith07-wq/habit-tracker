@@ -14,14 +14,15 @@
  */
 
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
-import { localDayOf, startOfWeek, type WeekStart } from "./date";
+import { amountStats, type AmountStats } from "./amounts";
+import { addDays, localDayOf, startOfWeek, type WeekStart } from "./date";
 import { habitInsights, readHabit, type HabitReading, type Insight } from "./insights";
 import type { PauseInterval } from "./pauses";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
 import { plannedDaysInWeek, type HabitSchedule } from "./schedule";
 import { scheduleFromRow } from "./scheduleRow";
 import { weekCounts, weeklyStreak } from "./streaks";
-import { scheduleOf, targetForWeek, targetOn, type TargetSchedule, type TargetVersion } from "./targets";
+import { scheduleOf, targetForWeek, targetOn, hasTargetFrom, type TargetSchedule, type TargetVersion } from "./targets";
 import type { DbHabit } from "./types";
 
 /** How many past weeks the history table and resilience record cover. */
@@ -45,6 +46,11 @@ export interface HabitView {
   pauses: PauseInterval[];
   sortOrder: number;
   archived: boolean;
+  /**
+   * The person's own reason for this habit, in their words. Empty when unset.
+   * Display-only and never read by a scoring rule.
+   */
+  why: string;
   createdAt: string;
   completedDays: Set<string>;
   doneToday: boolean;
@@ -57,6 +63,11 @@ export interface HabitView {
   weekTargets: number[];
   /** Derived temporary minimum; targetPerWeek remains the long-term target. */
   adaptive: AdaptivePlan;
+  /**
+   * Quantity ("how much") read from any amounts logged against this habit.
+   * Display-only and never scored; empty for a habit with no amounts.
+   */
+  amounts: AmountStats;
   /** Derived continuity record; never changes the long-term target. */
   resilience: ResilienceProfile;
   /** Evidence-backed observations, each carrying the numbers behind it. */
@@ -80,6 +91,12 @@ export interface DeriveInput {
   checkins: ReadonlyMap<string, Set<string>>;
   targetRows: Readonly<Record<string, TargetVersion[]>>;
   pauseRows: Readonly<Record<string, PauseInterval[]>>;
+  /**
+   * Optional quantities per habit id (days with a logged amount). Absent for
+   * callers that only care about completion; the amount read simply comes back
+   * empty rather than failing.
+   */
+  amounts?: Readonly<Record<string, readonly { day: string; value: number }[]>>;
   /** The person's local day, from the client. Never the server's. */
   today: string;
   weekStart: WeekStart;
@@ -93,7 +110,7 @@ export interface DeriveInput {
  * inconsistency this data model exists to prevent.
  */
 export function deriveViews(input: DeriveInput): HabitView[] {
-  const { habits, checkins, targetRows, pauseRows, today, weekStart } = input;
+  const { habits, checkins, targetRows, pauseRows, amounts, today, weekStart } = input;
   return habits.map((habit) => {
     const completedDays = checkins.get(habit.id) ?? new Set<string>();
     const done = [...completedDays];
@@ -106,7 +123,14 @@ export function deriveViews(input: DeriveInput): HabitView[] {
     const targetPerWeek = targetOn(targetSchedule, today);
     const weekCount = weekCounts(done, today, 1, weekStart)[0]?.count ?? 0;
     const wk = weeklyStreak(done, targetSchedule, today, createdDay, weekStart);
-    const weeks = weekCounts(done, today, HISTORY_WEEKS, weekStart);
+    // A week the habit did not exist for is not an empty week - it is not the
+    // person's record at all. Left in, a habit created on a Wednesday would open
+    // its history showing seven missed weeks it never had, which is exactly the
+    // quiet dishonesty this ledger exists to avoid. The resilience window keeps
+    // its own wider span, since that derivation needs to see what came before.
+    const weeks = weekCounts(done, today, HISTORY_WEEKS, weekStart).filter((week) =>
+      hasTargetFrom(targetSchedule, addDays(week.weekStart, 6)),
+    );
     const resilienceWeeks = weekCounts(done, today, HISTORY_WEEKS + 1, weekStart);
     const rhythm = scheduleFromRow(habit);
     const context = {
@@ -136,6 +160,9 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       pauses,
       sortOrder: habit.sort_order,
       archived: Boolean(habit.archived),
+      // The habit's reason travels straight through: it is the person's own
+      // words, not a derived fact, so nothing here may reinterpret it.
+      why: habit.why ?? "",
       createdAt: habit.created_at,
       completedDays,
       doneToday: completedDays.has(today),
@@ -147,6 +174,9 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       // actually applied then.
       weekTargets: weeks.map((week) => targetForWeek(targetSchedule, week.weekStart)),
       adaptive: adaptivePlan(targetSchedule, done, today, habit.created_at, { pauses, weekStart }),
+      // Quantity, kept beside the plan it never influences. A habit with no
+      // amounts logged gets an empty read.
+      amounts: amountStats(amounts?.[habit.id] ?? []),
       resilience: resilienceProfile(targetSchedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
       // Deterministic, evidence-backed observations. No AI, no inference of
       // why — only what the stored check-ins actually show.

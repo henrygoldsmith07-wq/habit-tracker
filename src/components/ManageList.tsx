@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HabitForm } from "./HabitForm";
 import { CategoryBadge } from "./CategorySettings";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
@@ -14,18 +14,43 @@ interface ManageListProps {
   updateHabit: (id: string, input: HabitInput) => Promise<void>;
   setArchived: (id: string, archived: boolean) => Promise<void>;
   removeHabit: (id: string) => Promise<void>;
-  /** The person's week boundary, passed through to the form's hint copy. */
+  /** Persists a new order for the active habits, given their ids top to bottom. */
+  reorderHabits: (orderedIds: string[]) => Promise<void>;
+  /** The person's local day, so a target change can say which week it lands in. */
+  today: string;
   weekStart: WeekStart;
 }
 
-export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit, weekStart }: ManageListProps) {
+export function ManageList({ active, archived, addHabit, updateHabit, setArchived, removeHabit, reorderHabits, today, weekStart }: ManageListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = active.find((view) => view.id === editingId) ?? archived.find((view) => view.id === editingId);
   const atCap = active.length >= MAX_ACTIVE_HABITS;
+  const formSectionRef = useRef<HTMLElement>(null);
+
+  // Entering edit mode brings the form to the person: on a phone the row
+  // tapped is far below the form, and without this the heading silently flips
+  // to "Edit habit" off-screen. DOM focus/scroll only — no state — so this
+  // effect cannot cascade.
+  useEffect(() => {
+    if (!editingId) return;
+    formSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    formSectionRef.current?.querySelector<HTMLInputElement>("#habit-name")?.focus({ preventScroll: true });
+  }, [editingId]);
+
+  // Swaps a habit with its neighbour and persists the whole order. Top to
+  // bottom here is the order on the Check-in tab, so "up" means "check it off
+  // earlier in the week" — the one thing worth controlling with a cap of five.
+  const moveHabit = (index: number, direction: -1 | 1): void => {
+    const target = index + direction;
+    if (target < 0 || target >= active.length) return;
+    const ids = active.map((view) => view.id);
+    [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+    void reorderHabits(ids);
+  };
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="new-habit-title">
+      <section aria-labelledby="new-habit-title" ref={formSectionRef}>
         <h2 id="new-habit-title" className="mb-3 text-lg font-semibold">
           {editing ? "Edit habit" : "Add a habit"}
         </h2>
@@ -36,14 +61,24 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
           </p>
         ) : null}
         <HabitForm
-          key={editing?.id ?? "new"}
-          weekStart={weekStart}
+          // Keyed on the stored values, not just the id. An id-only key reuses
+          // the mounted form when the row changes underneath it, so a habit
+          // edited and immediately reopened could show the value from before
+          // the save landed. Including the stored fields means the form always
+          // re-seeds from what is actually persisted - including a server-side
+          // normalisation, which is the honest thing to show.
+          key={
+            editing
+              ? `edit:${editing.id}:${editing.name}:${editing.targetPerWeek}:${editing.colour}:${editing.why ?? ""}`
+              : "new"
+          }
           initial={
             editing
               ? {
                   name: editing.name,
                   targetPerWeek: editing.targetPerWeek,
                   colour: editing.colour,
+                  why: editing.why,
                   // The habit's own rhythm, so editing shows what it actually is
                   // rather than resetting to the flexible default.
                   schedule: editing.rhythm,
@@ -57,6 +92,8 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
             setEditingId(null);
           }}
           onCancel={editing ? () => setEditingId(null) : undefined}
+          today={today}
+          weekStart={weekStart}
         />
       </section>
 
@@ -85,6 +122,30 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                   </div>
                 </div>
                 <CategoryBadge name={view.name} />
+                {/* Reorder controls. Buttons rather than drag-and-drop: with a
+                    cap of five habits the swap is two taps, works on touch and
+                    keyboard, and needs no pointer emulation. The first and last
+                    rows disable the direction that would move them off the end. */}
+                <span className="flex flex-col">
+                  <button
+                    type="button"
+                    onClick={() => moveHabit(active.indexOf(view), -1)}
+                    disabled={active.indexOf(view) === 0}
+                    aria-label={`Move ${view.name} up`}
+                    className="rounded px-1 text-ink3 transition-colors hover:text-ink disabled:opacity-30 disabled:hover:text-ink3"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveHabit(active.indexOf(view), 1)}
+                    disabled={active.indexOf(view) === active.length - 1}
+                    aria-label={`Move ${view.name} down`}
+                    className="rounded px-1 text-ink3 transition-colors hover:text-ink disabled:opacity-30 disabled:hover:text-ink3"
+                  >
+                    ▼
+                  </button>
+                </span>
                 <button
                   type="button"
                   onClick={() => setEditingId(view.id)}

@@ -15,6 +15,8 @@
  * changed its target — which is a one-version schedule) or a full schedule.
  */
 
+import { addDays, startOfWeek, type WeekStart } from "./date";
+
 export interface TargetVersion {
   /** Local calendar day, "YYYY-MM-DD", from which this target applies. */
   effectiveFrom: string;
@@ -119,4 +121,18 @@ export function withTarget(
   const target = clampTarget(targetPerWeek);
   const filtered = schedule.filter((v) => v.effectiveFrom !== day);
   return normaliseSchedule([...filtered, { effectiveFrom: day, targetPerWeek: target }], day);
+}
+
+/**
+ * The local day a target change made on `today` actually takes effect on.
+ *
+ * A week is judged against the target in force when it *started*, so a change
+ * made mid-week cannot apply to the week already running — it would re-score
+ * days the person has already logged against a goal they did not hold at the
+ * time. It therefore takes effect from the next week, unless today is already
+ * the week's first day, in which case it applies now.
+ */
+export function targetChangeEffectiveDay(today: string, weekStart: WeekStart): string {
+  const weekStartDay = startOfWeek(today, weekStart);
+  return today === weekStartDay ? today : addDays(weekStartDay, 7);
 }

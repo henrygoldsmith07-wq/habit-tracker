@@ -64,4 +64,38 @@ test.describe("authenticated Check-in tab", () => {
     const summary = blocking.map((v) => `${v.id}(${v.impact}): ${v.nodes.length} node(s)`).join("\n");
     expect(blocking, summary).toEqual([]);
   });
+
+  test("no serious or critical axe violations with the primer and reorder controls", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "a11y scanned once per suite");
+    await signUp(page);
+    await gotoApp(page);
+    // Two active habits so the Manage list shows its reorder controls; the
+    // Check-in tab will show the early-weeks primer over them.
+    await addHabitViaUi(page, "Read 20 pages");
+    await addHabitViaUi(page, "Walk 15 minutes");
+    const { AxeBuilder } = await import("@axe-core/playwright");
+    const results = await new AxeBuilder({ page }).analyze();
+    const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    const summary = blocking.map((v) => `${v.id}(${v.impact}): ${v.nodes.length} node(s)`).join("\n");
+    expect(blocking, summary).toEqual([]);
+  });
+
+  test("no serious or critical axe violations with the weekly focus on", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "a11y scanned once per suite");
+    await signUp(page);
+    await gotoApp(page);
+    await addHabitViaUi(page, "Read 20 pages");
+    // Opt in from localStorage directly (the settings toggle lives on the
+    // Manage tab, not here) and land back on Check-in with the planner shown.
+    await page.evaluate(() => localStorage.setItem("habit-tracker-weekly-focus", "1"));
+    await page.reload();
+    await gotoApp(page);
+    await checkInTab(page).click();
+    await expect(page.getByRole("region", { name: "This week's shape" })).toBeVisible();
+    const { AxeBuilder } = await import("@axe-core/playwright");
+    const results = await new AxeBuilder({ page }).analyze();
+    const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    const summary = blocking.map((v) => `${v.id}(${v.impact}): ${v.nodes.length} node(s)`).join("\n");
+    expect(blocking, summary).toEqual([]);
+  });
 });

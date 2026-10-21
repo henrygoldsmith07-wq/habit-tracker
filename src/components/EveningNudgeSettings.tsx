@@ -18,8 +18,8 @@ export function EveningNudgeSettings() {
             Evening check-in reminder
           </h2>
           <p className="mt-1 text-xs text-ink3">
-            Off by default. When on, the check-in screen shows a quiet “did you mean to skip?” line after 6pm
-            if anything is still undone. No notifications, ever.
+            Off by default. When on, the check-in screen shows a quiet evening line after 6pm
+            naming how many habits are still open — an invitation, never a prod. No notifications, ever.
           </p>
         </div>
         <label className="relative inline-flex shrink-0 cursor-pointer items-center">

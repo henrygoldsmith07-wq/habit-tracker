@@ -60,6 +60,15 @@ describe("database migrations", () => {
     }
   });
 
+  it("adds the reasoning column with an empty default for existing rows", async () => {
+    // 0004_habit_why.sql — confirmed by exercising the migration's own SQL
+    // against the habit inserted above, not by hardcoding the column here.
+    const result = await db.query("select why from habits where id = 'h1'") as {
+      rows: { why: string }[];
+    };
+    expect(result.rows[0]!.why).toBe("");
+  });
+
   it("gives a pre-existing habit its own target version", async () => {
     const { rows } = (await db.query(
       "select habit_id, effective_from, target_per_week from habit_targets",
@@ -102,9 +111,10 @@ describe("database migrations", () => {
   });
 
   it("leaves every pre-existing habit on the flexible weekly rhythm", async () => {
-    // The critical property of migration 0003: a habit that existed before it
-    // had no named days, and must not acquire one. The columns default to the
-    // flexible behaviour, so no backfill is needed and none is written.
+    // The critical property of the rhythm migration: a habit that existed
+    // before it had no named days, and must not acquire one. The columns
+    // default to the flexible behaviour, so no backfill is needed and none is
+    // written.
     const { rows } = (await db.query(
       "select schedule_kind, schedule_days, interval_days, target_per_week from habits where id = 'h1'",
     )) as { rows: Record<string, unknown>[] };

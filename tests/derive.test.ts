@@ -22,7 +22,6 @@ function habit(overrides: Partial<DbHabit> = {}): DbHabit {
     ...overrides,
   };
 }
-
 function derive(overrides: Partial<DeriveInput> = {}) {
   return deriveViews({
     habits: [habit()],
@@ -52,6 +51,37 @@ describe("derived views", () => {
     // A habit with no rhythm stored is the flexible one, not an error state.
     expect(view!.rhythm.kind).toBe("weekly");
     expect(view!.plannedLeftThisWeek).toBe(0);
+  });
+
+  it("omits weeks from before the habit existed", () => {
+    // "today" is 2025-09-10, a Wednesday. A habit created today has lived
+    // through exactly one week: rendering the other seven would open a brand
+    // new habit's history with seven empty weeks it never had.
+    const [fresh] = derive({ habits: [habit({ created_at: "2025-09-10T08:00:00Z" })] });
+    expect(fresh!.weeks.map((w) => w.weekStart)).toEqual(["2025-09-07"]);
+
+    // A habit six weeks old shows those six weeks and the current one, never
+    // the two before its first day.
+    const [older] = derive({ habits: [habit({ created_at: "2025-08-08T08:00:00Z" })] });
+    expect(older!.weeks[0]!.weekStart).toBe("2025-08-03");
+    expect(older!.weeks.at(-1)!.weekStart).toBe("2025-09-07");
+    expect(older!.weeks.every((w) => w.weekStart >= "2025-08-03")).toBe(true);
+    // Per-week bars stay parallel to the weeks they belong to.
+    expect(older!.weekTargets).toHaveLength(older!.weeks.length);
+  });
+
+  it("carries the person's reason through untouched", () => {
+    // Display-only by design: the derivation must pass the words on exactly as
+    // stored, never rewrite, score, or default them into something else.
+    const [view] = derive({ habits: [habit({ why: "so I finish the books I keep buying" })] });
+    expect(view!.why).toBe("so I finish the books I keep buying");
+  });
+
+  it("reports no reason rather than inventing one", () => {
+    const [absent] = derive();
+    expect(absent!.why).toBe("");
+    const [nullish] = derive({ habits: [habit({ why: undefined })] });
+    expect(nullish!.why).toBe("");
   });
 
   it("uses the schedule, not the column, once history exists", () => {

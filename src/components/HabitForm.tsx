@@ -10,7 +10,8 @@ import {
   type HabitSchedule,
   type ScheduleKind,
 } from "@/lib/schedule";
-import { WEEK_START_LABELS, type WeekStart } from "@/lib/date";
+import { WEEK_START_LABELS, monthDayLabel, type WeekStart } from "@/lib/date";
+import { targetChangeEffectiveDay } from "@/lib/targets";
 
 const COLOURS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#a855f7"];
 const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"] as const;
@@ -63,18 +64,26 @@ interface HabitFormProps {
   /** When set, the form edits this habit instead of creating one. */
   initial?: HabitInput;
   submitLabel?: string;
+  /** Today, so a target change can say which week it starts from. */
+  today: string;
+  /** The person's week boundary, for the one hint that names it. */
+  weekStart: WeekStart;
   onSubmit: (input: HabitInput) => void;
   onCancel?: () => void;
-  /** The person's week boundary, for the one hint that names it. */
-  weekStart?: WeekStart;
 }
 
-export function HabitForm({ initial, submitLabel = "Add habit", onSubmit, onCancel, weekStart = 0 }: HabitFormProps) {
+export function HabitForm({ initial, submitLabel = "Add habit", today, weekStart, onSubmit, onCancel }: HabitFormProps) {
   const [name, setName] = useState(initial?.name ?? "");
   const [schedule, setSchedule] = useState<HabitSchedule>(
     normaliseSchedule(initial?.schedule ?? DEFAULT_SCHEDULE),
   );
   const [colour, setColour] = useState(initial?.colour ?? COLOURS[0]!);
+  const [why, setWhy] = useState(initial?.why ?? "");
+  // Changing the bar is the single most consequential edit in this app, so it
+  // states its own consequence rather than leaving the person to guess whether
+  // last month is about to be re-scored: it is not, and here is when it lands.
+  const targetChanged = initial !== undefined && targetPerWeek !== initial.targetPerWeek;
+  const effectiveDay = targetChangeEffectiveDay(today, weekStart);
 
   // A rhythm implies its own weekly count, but only as a *starting* value.
   // Once someone has saved, changing days is an edit they made deliberately,
@@ -103,7 +112,7 @@ export function HabitForm({ initial, submitLabel = "Add habit", onSubmit, onCanc
   const submit = (event: React.FormEvent): void => {
     event.preventDefault();
     if (!name.trim()) return;
-    onSubmit({ name: name.trim(), targetPerWeek, colour, schedule });
+    onSubmit({ name: name.trim(), targetPerWeek, colour, why: why.trim().slice(0, 200), schedule });
   };
 
   return (
@@ -286,6 +295,36 @@ export function HabitForm({ initial, submitLabel = "Add habit", onSubmit, onCanc
           </div>
         </fieldset>
       </div>
+
+      <p>
+        <label htmlFor="habit-why" className="mb-1 block text-sm font-medium">
+          Why does this matter? <span className="font-normal text-ink3">optional</span>
+        </label>
+        <input
+          id="habit-why"
+          type="text"
+          value={why}
+          maxLength={200}
+          onChange={(event) => setWhy(event.target.value)}
+          placeholder="e.g. so I finish the books I keep buying"
+          className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+        />
+        {/* Chosen wording on purpose: this is the one line a person reads back on
+            a week that went badly, so it must sound like them and not like a
+            prompt. Display-only — it is shown when the habit is struggling and
+            never used to judge, rank, or nudge. */}
+        <span className="mt-1 block text-xs text-ink3">
+          We&apos;ll show this back to you on a week that goes badly. It is never scored or shared.
+        </span>
+      </p>
+
+      {targetChanged ? (
+        <p role="status" className="rounded-lg border border-line bg-bg p-3 text-xs text-ink2">
+          Your new target takes effect from <strong className="font-medium text-ink">{monthDayLabel(effectiveDay)}</strong>.
+          This week keeps {initial!.targetPerWeek} a week, and every week you have already kept is judged
+          against the target it was kept against — changing this never repaints your history.
+        </p>
+      ) : null}
 
       <div className="flex items-center gap-3">
         <button

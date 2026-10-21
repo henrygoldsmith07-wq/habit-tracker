@@ -193,12 +193,89 @@ pace, and whether your weeks vary. Each states the numbers behind it, and below
 four observed weeks it returns **nothing** rather than a sentence about two data
 points. See "What it refuses to say" in its header for the rules.
 
+A check-in can also carry an optional quantity — miles run, pages read — and a
+short note. Both are display-only and never scored: no streak, floor, target,
+resilience, or insight reads them. `src/lib/amounts.ts` turns the logged
+quantities into a plain readout (times logged, typical, best, total) and, once
+there are enough of them, a neutral rising/steady/falling comparison of recent
+versus earlier amounts — description, never judgement.
+
+### A habit's own words
+
+A habit can carry one short line explaining why it exists, in the person's own
+words. It is shown on the check-in screen only when that habit is in trouble —
+when a floor is active or nothing has been logged yet this week — because that
+is the moment a number stops being enough and the alternative is showing it
+always, where it becomes clutter.
+
+It is display-only, like the check-in columns: no streak, floor, target,
+resilience, or insight rule reads it, and it is never used to judge, rank, or
+prompt anyone. It travels with an export so a restore keeps it.
+
+### A week in review
+
+Once a week has closed, Habit looks back at it on purpose. The morning a new
+week opens — and for the rest of that week, until it is dismissed — the Check-in
+tab opens with a short reading of how the previous week actually ended: habit by
+habit, against the target each was *kept against*, not today's. It reuses the
+history table's own words, so a week reads the same here as it does there:
+
+- **met target** — reached that week's bar (the bar in force that week).
+- **kept alive below it** — at least one check-in, short of the target.
+- **went empty** — no check-ins. Presented as information, never a verdict.
+- **set aside** — inside a deliberate pause, so not a record at all.
+
+It also surfaces the two facts the product's thesis turns on: whether a comeback
+followed an empty week (aggregated across habits), and — for a habit that went
+quiet — the reason the person wrote for it, shown back to them at exactly the
+"week that went badly" it was saved for. Every line carries the numbers behind
+it. None of it is scored, and none of it carries into the new week: closing the
+panel is remembered, so it appears once per week and never blocks the current
+week's work. A week nothing can be said about (a brand-new account, or one with
+no habits old enough to have a previous week) shows nothing rather than a
+placeholder.
+
+Because the ledger and the week-in-review both need history, a new account
+would otherwise see none of this for weeks and arrive with a daily-streak
+tracker's expectations. So the landing page *shows* a labelled example week
+before any account exists, and the Check-in tab carries a one-time primer that
+teaches the weekly model until the resilience ledger wakes for real.
+
+### Habit ordering
+
+Check-in and Manage list habits in a stored order (`sort_order`, present since
+the first migration). Manage has up/down controls to arrange them by what
+matters most; the order is a display concern persisted through `PATCH
+/api/habits`, and it applies to the Check-in tab at once. With at most five
+active habits, order is the cheapest prioritisation there is.
+
+### Plan the week (optional, forward-looking)
+
+Everything else in Habit is retrospective — this is the deliberate exception.
+Toggle "Plan this week" in Manage and the Check-in tab gains a quiet panel
+where each habit's days can be sketched for *this week only*: "If everything
+goes well, this is the week I'd like." It is a rehearsal, not a commitment:
+picks live on this device, expire with the week, and are *never* compared
+against the actual log — there is no "missed your plan" state, no score, no
+notification of any kind, and carrying the shape forward is a button (seeded
+from last week's actual days) rather than an assumption.
+
 ## Deleting data
 
 - **Delete a habit** removes its check-ins via cascade, immediately.
 - **Delete account** removes all habits/check-ins/sessions plus the user row
   and reports how many habits were removed. The local footprint (Pulse
   mirror, consent flag, offline queue, cache) is wiped too.
+
+## Taking your log with you
+
+"Backup & restore" exports two formats from the same bundle, so they can
+never disagree: versioned **JSON** (habits, check-ins, target history,
+pauses, settings) is the restore format — importing it merges faithfully;
+**CSV** (one row per check-in: habit, day, completion, amount, note) is the
+analysis format, opening in any spreadsheet. CSV deliberately cannot be
+re-imported: a restore must carry the target schedule and pauses, or every
+past week would be re-scored against today's goal.
 
 ## Pulse connection
 
@@ -270,8 +347,9 @@ in filename order.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` / `build` | Next.js dev server / production build |
+| `npm start` | Serves the production build (run `build` first; needs `DATABASE_URL` like any server run) |
 | `npm run verify` | Lint + TypeScript + unit tests — the explicit verification gate (CI runs this) |
 | `npm run lint` / `typecheck` | ESLint and `tsc --noEmit` individually |
-| `npm test` | Unit tests |
+| `npm test` / `test:watch` | Unit tests, once or in watch mode |
 | `npm run test:security` | Security self-audit of auth, isolation, headers, config |
-| `npm run e2e` | Playwright smoke/auth/offline/multi-tab/a11y across the browser matrix |
+| `npm run e2e` | Playwright smoke/auth/offline/multi-tab/a11y across the browser matrix (run `e2e:install` first on a fresh checkout to fetch the browsers) |

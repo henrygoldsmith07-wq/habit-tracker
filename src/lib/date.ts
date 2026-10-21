@@ -92,6 +92,56 @@ export type WeekStart = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export const DEFAULT_WEEK_START: WeekStart = 0;
 
+/** Weekday names, indexed by JS day number (0 = Sunday). */
+export const WEEKDAY_NAMES: readonly string[] = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+/**
+ * One-letter weekday marks for compact day cells. Sun/Sat and Tue/Thu share a
+ * letter, which is fine in a seven-day strip and why nothing may rely on the
+ * letter alone to identify a day — the label always carries the full name.
+ */
+export const WEEKDAY_INITIALS: readonly string[] = WEEKDAY_NAMES.map((name) => name.slice(0, 1));
+
+/** The weekday number of a calendar label, independent of any timezone. */
+export function weekdayOf(iso: string): number {
+  return new Date(utcAnchor(iso)).getUTCDay();
+}
+
+const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Aug 12". Used wherever a week or a day needs naming without a full date. */
+export function monthDayLabel(iso: string): string {
+  const [, month, day] = iso.split("-").map(Number);
+  return `${MONTH_ABBR[(month ?? 1) - 1]} ${day}`;
+}
+
+/**
+ * The days of the week starting at `weekStart` that can still be corrected.
+ *
+ * Two edges are excluded on purpose. A future day cannot be logged forward, so
+ * a week cannot be filled in that has not happened. And a day before the habit
+ * existed never held a check-in, so offering it would invite a change that
+ * could not have been real. The result is ordered and never longer than seven.
+ */
+export function correctableDays(weekStart: string, today: string, earliestDay: string): string[] {
+  const days: string[] = [];
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = addDays(weekStart, offset);
+    if (day > today) break;
+    if (day < earliestDay) continue;
+    days.push(day);
+  }
+  return days;
+}
+
 export const WEEK_START_LABELS: Record<WeekStart, string> = {
   0: "Sunday",
   1: "Monday",
@@ -136,6 +186,19 @@ export function lastNDays(count: number, endISO: string): string[] {
     days.push(addDays(endISO, -offset));
   }
   return days;
+}
+
+/**
+ * The days of the week containing `iso` that can still be logged: every day up
+ * to and including `iso`, in week order.
+ *
+ * Future days are deliberately excluded, because a week cannot be filled
+ * forward — so a "log detail for" picker never offers a day that has not
+ * happened. `iso` itself is always included, so the result is never empty.
+ */
+export function loggableDaysOfWeek(iso: string, weekStart: WeekStart = DEFAULT_WEEK_START): string[] {
+  const start = startOfWeek(iso, weekStart);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((day) => day <= iso);
 }
 
 /**

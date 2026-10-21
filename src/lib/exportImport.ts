@@ -125,6 +125,9 @@ function sanitizeHabit(h: DbHabitExport): DbHabitExport {
     colour: isHexColor(h.colour) ? h.colour : "#6366f1",
     sort_order: Number.isFinite(h.sort_order) ? h.sort_order : 0,
     archived: Boolean(h.archived),
+    // The reason travels too. An older bundle without one becomes an empty
+    // reason rather than a dropped field, so re-importing is lossless either way.
+    why: typeof h.why === "string" ? h.why.trim().slice(0, 200) : "",
     created_at: isISODate(h.created_at) ? h.created_at : new Date().toISOString(),
     // Target history travels with the habit: a backup that kept only today's
     // target would silently re-score every week the person ever lived through.
@@ -171,6 +174,9 @@ function validateHabit(h: unknown): string | null {
   if (typeof o.colour !== "string" || !isHexColor(o.colour)) return "colour hex";
   if (typeof o.sort_order !== "number" || !Number.isFinite(o.sort_order)) return "sort_order number";
   if (typeof o.archived !== "boolean") return "archived boolean";
+  // Optional and string-or-absent: an older bundle that never had the field
+  // must still import, and a capped one must never trip a check constraint.
+  if (o.why !== undefined && (typeof o.why !== "string" || o.why.trim().length > 200)) return "why at most 200 chars";
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
   // user_id optional on import: will be reassigned to importing user
   if (o.user_id !== undefined && typeof o.user_id !== "string") return "user_id string";
@@ -223,4 +229,47 @@ function isHexColor(s: unknown): boolean {
 }
 function isISODate(s: unknown): boolean {
   return typeof s === "string" && !Number.isNaN(Date.parse(s));
+}
+
+/**
+ * The check-in log as CSV — the portability counterpart to the JSON bundle.
+ *
+ * JSON is the restore format (it round-trips ids, target history, and pauses);
+ * CSV is the *analysis* format: one row per check-in, human-readable, opening
+ * in any spreadsheet. It deliberately carries no ids that matter and cannot
+ * be re-imported — a backup that only existed as CSV could silently lose the
+ * meaning of every past week, which is the one thing this app promises never
+ * to do. Rows follow habit order then day, deterministically.
+ */
+export function buildCheckinsCsv(
+  habits: readonly { id: string; name: string }[],
+  checkins: readonly DbCheckin[],
+): string {
+  const names = new Map(habits.map((h) => [h.id, h.name]));
+  const rows = [...checkins].sort((a, b) => {
+    const orderA = habits.findIndex((h) => h.id === a.habit_id);
+    const orderB = habits.findIndex((h) => h.id === b.habit_id);
+    if (orderA !== orderB) return orderA - orderB;
+    return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
+  });
+  const lines = ["habit_name,day,completed,value,note"];
+  for (const c of rows) {
+    lines.push(
+      [
+        names.get(c.habit_id) ?? "",
+        c.day,
+        c.completed ? "true" : "false",
+        c.value == null ? "" : String(c.value),
+        typeof c.note === "string" ? c.note : "",
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+/** RFC 4180 quoting: quote when the cell contains a comma, quote, or newline. */
+function csvCell(value: string): string {
+  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
