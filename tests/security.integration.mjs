@@ -115,12 +115,49 @@ describe("security self-audit", () => {
     assert.ok(!/"@supabase\//.test(pkg), "the Supabase SDK must not be a dependency");
   });
 
-  test("baseline security headers are configured, CSP report-only", () => {
+  test("baseline security headers are configured and the CSP is enforcing", () => {
     const config = read("next.config.ts");
     assert.ok(config.includes("X-Content-Type-Options"), "missing nosniff header");
     assert.ok(config.includes("X-Frame-Options"), "missing frame denial");
     assert.ok(config.includes("Referrer-Policy"), "missing referrer policy");
-    assert.ok(config.includes("Content-Security-Policy-Report-Only"), "missing report-only CSP");
+    assert.ok(config.includes("Permissions-Policy"), "missing permissions policy");
+    assert.ok(config.includes("Strict-Transport-Security"), "missing HSTS");
+    // A report-only policy enforces nothing, so it must not be the only one.
+    assert.ok(
+      !config.includes("Content-Security-Policy-Report-Only"),
+      "the report-only CSP is retired; the enforcing policy lives in src/proxy.ts",
+    );
+  });
+
+  test("the CSP is enforcing, nonce-based, and strict where it protects", () => {
+    const proxy = read("src/proxy.ts");
+    // It is issued by the proxy, because a nonce must be per request.
+    assert.ok(proxy.includes('"Content-Security-Policy"'), "the proxy must set an enforcing CSP");
+    assert.ok(proxy.includes("crypto.randomUUID"), "the nonce must be unpredictable");
+    assert.ok(/script-src .*'nonce-\$\{nonce\}'/.test(proxy), "scripts must be nonce-gated");
+    assert.ok(proxy.includes("'strict-dynamic'"), "strict-dynamic lets only trusted scripts load more");
+    // The directives that stop whole classes of injection.
+    for (const directive of ["object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"]) {
+      assert.ok(proxy.includes(directive), `the CSP must set ${directive}`);
+    }
+    // Inline scripts must not be blanket-allowed: that is what a nonce replaces.
+    // The check is anchored to the script-src entry itself, so it cannot be
+    // confused by the style-src entry (which does allow inline styles, for
+    // habit colours and the offline page's own stylesheet).
+    const scriptSrc = proxy.match(/`script-src[^`]*`/)?.[0] ?? "";
+    assert.ok(scriptSrc, "the proxy must define a script-src directive");
+    assert.ok(
+      !scriptSrc.includes("'unsafe-inline'"),
+      "script-src must not allow inline scripts wholesale",
+    );
+    // The service worker is excluded, because a worker is evaluated under the
+    // CSP of the response that delivered it and carries no nonce.
+    assert.ok(/source: .*sw\.js/.test(proxy), "the service worker must be excluded from the CSP");
+  });
+
+  test("pages render per request, so the nonce can be applied", () => {
+    const layout = read("src/app/layout.tsx");
+    assert.match(layout, /await connection\(\)/, "the layout must render per request for the nonce to apply");
   });
 
   test("the sync engine preserves ordering and drops poison (behaviour contract)", () => {

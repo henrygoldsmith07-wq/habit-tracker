@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { THEME_INIT_SCRIPT } from "@/lib/themeScript";
@@ -37,11 +39,26 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // The page is rendered per request so that Next.js can attach the
+  // per-request CSP nonce to its framework scripts (see `src/proxy.ts`).
+  // A prerendered page has no request to read the nonce from, and would be
+  // served without it — which the enforcing policy would then block.
+  await connection();
+
+  // The theme bootstrap below is the app's own inline script, and Next.js only
+  // nonces the scripts it renders itself. Without a nonce of its own the
+  // enforcing policy blocks it, and the whole point of that script — setting
+  // the theme before first paint — quietly stops happening. The nonce lives in
+  // the policy the proxy put on the request, so it is read back from there: the
+  // same value the browser will check this script against.
+  const policy = (await headers()).get("content-security-policy") ?? "";
+  const nonce = policy.match(/'nonce-([^']+)'/)?.[1];
+
   return (
     <html
       lang="en"
@@ -52,7 +69,7 @@ export default function RootLayout({
         {/* Applies a saved/OS theme before paint. A no-flash bootstrap has to run
             with no module graph and no hydration, so it is a raw inline script
             rather than an effect — see src/lib/themeScript.ts. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script id="theme-init" nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {children}
         <ServiceWorkerRegistrar />
       </body>
