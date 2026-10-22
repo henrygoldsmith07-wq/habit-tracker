@@ -18,8 +18,13 @@ const PASSWORD = "e2e-password-123";
  */
 export async function gotoApp(page: Page): Promise<void> {
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/me"), { timeout: 30_000 }).catch(() => undefined),
-    page.goto("/"),
+    // Generous budgets: a navigation has to compile the route on a cold dev
+    // server, and the session read has to come back. The defaults (30s for a
+    // navigation, 5s for an assertion) are not enough for WebKit on a slow
+    // filesystem, and a timeout there reads as a product failure when it is
+    // only the machine.
+    page.waitForResponse((r) => r.url().includes("/api/me"), { timeout: 60_000 }).catch(() => undefined),
+    page.goto("/", { timeout: 60_000 }),
   ]);
 }
 
@@ -49,7 +54,26 @@ export async function addHabitViaUi(page: Page, name: string, why?: string): Pro
   // initial load the way a bare isVisible() would.
   await nameField.or(manageLink).first().waitFor();
   if (!(await nameField.isVisible())) {
-    await manageLink.click();
+    // A click is not atomic. If the page shifts between the press and the
+    // release - a webfont finishing its load, the habit list arriving and
+    // pushing the footer down - the browser fires the click on the nearest
+    // common ancestor of the two targets instead of on the button, so the
+    // button takes focus and no handler runs. The tab never opens, and the
+    // failure reads as "the form never appeared", which looks like a product
+    // bug and is not one. So the click is retried: the button is still there
+    // when the tab did not open, and is gone once it did.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await manageLink.click({ timeout: 5_000 }).catch(() => undefined);
+      const opened = await nameField
+        .waitFor({ state: "visible", timeout: 5_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (opened) break;
+    }
+    // Wait for the form to actually arrive rather than letting the fill
+    // below time out on it: switching tabs is a React re-render, and the
+    // field can land a moment later.
+    await nameField.waitFor({ state: "visible", timeout: 15_000 });
   }
 
   await nameField.fill(name);

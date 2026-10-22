@@ -47,7 +47,10 @@ describe("derived views", () => {
     // A habit created before the migration, or an unsynced placeholder.
     const [view] = derive();
     expect(view!.targetPerWeek).toBe(3);
-    expect(view!.schedule).toEqual([{ effectiveFrom: "2025-08-01", targetPerWeek: 3 }]);
+    expect(view!.targetSchedule).toEqual([{ effectiveFrom: "2025-08-01", targetPerWeek: 3 }]);
+    // A habit with no rhythm stored is the flexible one, not an error state.
+    expect(view!.rhythm.kind).toBe("weekly");
+    expect(view!.plannedLeftThisWeek).toBe(0);
   });
 
   it("omits weeks from before the habit existed", () => {
@@ -170,6 +173,67 @@ describe("derived views", () => {
     // Changing this silently would change what the History tab shows.
     expect(HISTORY_WEEKS).toBe(8);
     expect(derive()[0]!.weeks.length).toBeLessThanOrEqual(HISTORY_WEEKS);
+  });
+});
+
+describe("planned days this week", () => {
+  // Week of Sun 2025-09-07; Mon/Wed/Fri are offsets 1, 3, 5.
+  // `over` overrides the derive input (checkins, weekStart), while the habit
+  // itself is always the same three-named-day gym habit.
+  const gym = (over: Partial<DeriveInput> = {}) =>
+    derive({
+      today: "2025-09-10",
+      habits: [habit({ schedule_kind: "specific_days", schedule_days: [1, 3, 5], target_per_week: 3 })],
+      ...over,
+    })[0]!;
+
+  it("counts today and the days after it, but never a day already past", () => {
+    // Today is Wednesday the 10th, planned for Mon 8 / Wed 10 / Fri 12. Today
+    // still counts as to come — it has not been done yet — while Mon and Tue
+    // have passed and must not be reported as outstanding.
+    expect(gym().plannedLeftThisWeek).toBe(2);
+  });
+
+  it("subtracts a planned day already done", () => {
+    const done = gym({ checkins: new Map([["h1", new Set(["2025-09-12"])]]) });
+    expect(done.plannedLeftThisWeek).toBe(1);
+  });
+
+  it("is zero on the last planned day of the week", () => {
+    const friday = derive({
+      today: "2025-09-12",
+      habits: [habit({ schedule_kind: "specific_days", schedule_days: [1, 3, 5] })],
+    })[0]!;
+    expect(friday.plannedLeftThisWeek).toBe(1);
+    // Once Friday is checked in, nothing is left.
+    const checkedIn = derive({
+      today: "2025-09-12",
+      habits: [habit({ schedule_kind: "specific_days", schedule_days: [1, 3, 5] })],
+      checkins: new Map([["h1", new Set(["2025-09-12"])]]),
+    })[0]!;
+    expect(checkedIn.plannedLeftThisWeek).toBe(0);
+  });
+
+  it("is zero for a flexible habit, so the UI never shows an empty countdown", () => {
+    expect(derive()[0]!.plannedLeftThisWeek).toBe(0);
+  });
+
+  it("follows the week boundary rather than assuming Sunday", () => {
+    // Monday-start puts the week at Mon 8 - Sun 14, which still leaves Wed and Fri.
+    const mondayStart = derive({
+      today: "2025-09-10",
+      weekStart: 1,
+      habits: [habit({ schedule_kind: "specific_days", schedule_days: [1, 3, 5] })],
+    })[0]!;
+    expect(mondayStart.plannedLeftThisWeek).toBe(2);
+  });
+
+  it("carries the rhythm through to the view without touching the bar", () => {
+    const view = gym();
+    expect(view.rhythm).toMatchObject({ kind: "specific_days", days: [1, 3, 5] });
+    expect(view.targetPerWeek).toBe(3);
+    // The two are separate values on purpose — see schedule.ts.
+    expect(view.rhythm).not.toBe(view.targetSchedule);
   });
 });
 

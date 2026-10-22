@@ -15,10 +15,12 @@
 
 import { adaptivePlan, type AdaptivePlan } from "./adaptive";
 import { amountStats, type AmountStats } from "./amounts";
-import { addDays, localDayOf, type WeekStart } from "./date";
+import { addDays, localDayOf, startOfWeek, type WeekStart } from "./date";
 import { habitInsights, readHabit, type HabitReading, type Insight } from "./insights";
 import type { PauseInterval } from "./pauses";
 import { resilienceProfile, type ResilienceProfile } from "./resilience";
+import { plannedDaysInWeek, type HabitSchedule } from "./schedule";
+import { scheduleFromRow } from "./scheduleRow";
 import { weekCounts, weeklyStreak } from "./streaks";
 import { scheduleOf, targetForWeek, targetOn, hasTargetFrom, type TargetSchedule, type TargetVersion } from "./targets";
 import type { DbHabit } from "./types";
@@ -32,8 +34,14 @@ export interface HabitView {
   colour: string;
   /** The target in force today. The goal, and never silently lowered. */
   targetPerWeek: number;
-  /** The habit's full target schedule, so past weeks keep their own bar. */
-  schedule: TargetSchedule;
+  /**
+   * The versioned weekly bar history — what each past week was judged against.
+   *
+   * Named `targetSchedule` rather than `schedule` because this file now also
+   * carries the habit's `rhythm`, and two different meanings behind one word is
+   * precisely how a rhythm ends up quietly changing a target.
+   */
+  targetSchedule: TargetSchedule;
   /** Intentional inactivity: weeks here are excluded, not counted as zeros. */
   pauses: PauseInterval[];
   sortOrder: number;
@@ -66,6 +74,16 @@ export interface HabitView {
   insights: Insight[];
   /** The three-tier plain-English reading of this habit. */
   reading: HabitReading;
+  /** When this habit is expected. Descriptive only; never the bar. */
+  rhythm: HabitSchedule;
+  /**
+   * Planned days in the current week that are still to come and not yet done.
+   *
+   * Always 0 for a flexible habit, and the UI hides the line entirely in that
+   * case: "0 of 0 days left" is a task list, which is the wrong instrument for
+   * a habit. It only appears when the person actually named days.
+   */
+  plannedLeftThisWeek: number;
 }
 
 export interface DeriveInput {
@@ -100,21 +118,35 @@ export function deriveViews(input: DeriveInput): HabitView[] {
     // The habit's real target schedule. A habit with no stored history (or a
     // placeholder that has not synced yet) falls back to its current column
     // value, which is what the person last chose.
-    const schedule = scheduleOf(targetRows[habit.id] ?? habit.target_per_week, createdDay);
+    const targetSchedule = scheduleOf(targetRows[habit.id] ?? habit.target_per_week, createdDay);
     const pauses = pauseRows[habit.id] ?? [];
-    const targetPerWeek = targetOn(schedule, today);
+    const targetPerWeek = targetOn(targetSchedule, today);
     const weekCount = weekCounts(done, today, 1, weekStart)[0]?.count ?? 0;
-    const wk = weeklyStreak(done, schedule, today, createdDay, weekStart);
-    // A week the habit did not exist for is not an empty week — it is not the
+    const wk = weeklyStreak(done, targetSchedule, today, createdDay, weekStart);
+    // A week the habit did not exist for is not an empty week - it is not the
     // person's record at all. Left in, a habit created on a Wednesday would open
     // its history showing seven missed weeks it never had, which is exactly the
     // quiet dishonesty this ledger exists to avoid. The resilience window keeps
     // its own wider span, since that derivation needs to see what came before.
     const weeks = weekCounts(done, today, HISTORY_WEEKS, weekStart).filter((week) =>
-      hasTargetFrom(schedule, addDays(week.weekStart, 6)),
+      hasTargetFrom(targetSchedule, addDays(week.weekStart, 6)),
     );
     const resilienceWeeks = weekCounts(done, today, HISTORY_WEEKS + 1, weekStart);
-    const context = { completedDays: done, todayISO: today, schedule, pauses, weekStart };
+    const rhythm = scheduleFromRow(habit);
+    const context = {
+      completedDays: done,
+      todayISO: today,
+      schedule: targetSchedule,
+      pauses,
+      weekStart,
+      // Only the named days travel to the insight layer; the rest of the rhythm
+      // is presentation and has no bearing on any claim it makes.
+      plannedDays: rhythm.days,
+    };
+    // Days still to come this week, ignoring any already done and any in the
+    // past — a planned Tuesday is not "left" once Tuesday has passed.
+    const plannedLeftThisWeek = plannedDaysInWeek(rhythm, startOfWeek(today, weekStart), createdDay)
+      .filter((day) => day >= today && !completedDays.has(day)).length;
 
     return {
       id: habit.id,
@@ -122,7 +154,9 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       colour: habit.colour,
       // The target in force today — the goal, never silently lowered.
       targetPerWeek,
-      schedule,
+      targetSchedule,
+      rhythm,
+      plannedLeftThisWeek,
       pauses,
       sortOrder: habit.sort_order,
       archived: Boolean(habit.archived),
@@ -138,12 +172,12 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       weeks,
       // Per-week bars, so history reads each week against the goal that
       // actually applied then.
-      weekTargets: weeks.map((week) => targetForWeek(schedule, week.weekStart)),
-      adaptive: adaptivePlan(schedule, done, today, habit.created_at, { pauses, weekStart }),
+      weekTargets: weeks.map((week) => targetForWeek(targetSchedule, week.weekStart)),
+      adaptive: adaptivePlan(targetSchedule, done, today, habit.created_at, { pauses, weekStart }),
       // Quantity, kept beside the plan it never influences. A habit with no
       // amounts logged gets an empty read.
       amounts: amountStats(amounts?.[habit.id] ?? []),
-      resilience: resilienceProfile(schedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
+      resilience: resilienceProfile(targetSchedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
       // Deterministic, evidence-backed observations. No AI, no inference of
       // why — only what the stored check-ins actually show.
       insights: habitInsights(context),

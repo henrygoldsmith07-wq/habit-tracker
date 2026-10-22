@@ -39,6 +39,16 @@ export interface InsightInput {
   pauses?: PauseList;
   weekStart?: WeekStart;
   habitName?: string;
+  /**
+   * The weekdays the person said they expect to do this, 0-6.
+   *
+   * Deliberately just the day list rather than a whole `HabitSchedule`: this is
+   * the only part the insight layer reads, and taking the narrower input keeps
+   * a caller from thinking the effort hints or the interval affect any claim
+   * made here. Empty or absent — the case for every flexible habit — simply
+   * skips the observation.
+   */
+  plannedDays?: readonly number[];
 }
 
 /** Below this many observed weeks, no rhythm claim is made. */
@@ -136,11 +146,56 @@ export function habitInsights(input: InsightInput): Insight[] {
   const sustainability = targetSustainability(input, weeks);
   if (sustainability) insights.push(sustainability);
 
+  // --- does the week land on the days you planned? -----------------------
+  const planned = plannedDayObservation(input);
+  if (planned) insights.push(planned);
+
   // --- consistency vs. a single big push ----------------------------------
   const spread = weekSpread(countsOf(weeks));
   if (spread) insights.push(spread);
 
   return insights;
+}
+
+/**
+ * How often check-ins actually land on the days the person named.
+ *
+ * Only exists for a habit with named days — there is nothing to compare against
+ * for a flexible one — and only past the same evidence bar as every other claim
+ * here.
+ *
+ * The mismatch branch is deliberately the reassuring one. Someone whose gym
+ * drifts to Saturday has not broken anything: the bar is still the weekly
+ * count, and the app has no business implying otherwise. So it reports the
+ * number and states plainly that the count is what counts.
+ */
+function plannedDayObservation(input: InsightInput): Insight | null {
+  const days = input.plannedDays ?? [];
+  if (days.length === 0) return null;
+  const completed = [...input.completedDays].sort();
+  if (completed.length < MIN_CHECKINS_FOR_DAY) return null;
+
+  const onPlanned = completed.filter((day) => days.includes(weekdayOf(day))).length;
+  const share = onPlanned / completed.length;
+
+  if (share >= 0.8) {
+    return {
+      id: "planned-day-alignment",
+      kind: "rhythm",
+      text: `Most of your check-ins land on the days you planned (${onPlanned} of ${completed.length}).`,
+      evidence: `${onPlanned} of ${completed.length} check-ins fell on a planned day`,
+    };
+  }
+  if (share <= 0.5) {
+    return {
+      id: "planned-day-alignment",
+      kind: "rhythm",
+      text: `Your check-ins mostly land on days you did not name (${completed.length - onPlanned} of ${completed.length}). That is fine — the weekly count is what counts, and the plan is yours to move.`,
+      evidence: `${onPlanned} of ${completed.length} check-ins fell on a planned day`,
+    };
+  }
+  // In between: no clear pattern, and the honest answer is to say nothing.
+  return null;
 }
 
 function countsOf(weeks: readonly { count: number }[]): number[] {

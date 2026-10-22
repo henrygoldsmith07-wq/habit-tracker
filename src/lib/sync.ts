@@ -38,7 +38,7 @@ export interface SyncAdapter {
    *
    * `created_day` is the client's calendar day of creation. It is part of the
    * payload, not an afterthought, because the habit's first target version is
-   * anchored to it and only the client knows which day the person is in — an
+   * anchored to it and only the client knows which day the person is in - an
    * offline habit replayed days later would otherwise be back-dated to whenever
    * the queue happened to drain.
    */
@@ -48,6 +48,8 @@ export interface SyncAdapter {
     colour: string;
     sort_order: number;
     created_day: string;
+    /** Rhythm: when the habit is expected. Never affects target_per_week. */
+    schedule?: unknown;
   }): Promise<{ id: string } | SyncError>;
   /**
    * `effective_day` is the client's calendar day the change was made on, which
@@ -63,6 +65,8 @@ export interface SyncAdapter {
     effective_day?: string;
     /** The person's own reason, preserved across a restore. */
     why?: string;
+    /** Rhythm: when the habit is expected. Never affects target_per_week. */
+    schedule?: unknown;
   }): Promise<SyncError | null>;
   archiveHabit(p: { id: string; archived: boolean; effective_day?: string }): Promise<SyncError | null>;
   deleteHabit(p: { id: string }): Promise<SyncError | null>;
@@ -121,6 +125,7 @@ async function apply(
         colour: string;
         effective_day: string;
         why: string;
+        schedule?: unknown;
       };
       return { error: await adapter.updateHabit(p) };
     }

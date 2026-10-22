@@ -110,6 +110,44 @@ describe("database migrations", () => {
     expect(pause.rows[0]).toMatchObject({ start_day: "2025-07-01", end_day: "2025-08-01" });
   });
 
+  it("leaves every pre-existing habit on the flexible weekly rhythm", async () => {
+    // The critical property of the rhythm migration: a habit that existed
+    // before it had no named days, and must not acquire one. The columns
+    // default to the flexible behaviour, so no backfill is needed and none is
+    // written.
+    const { rows } = (await db.query(
+      "select schedule_kind, schedule_days, interval_days, target_per_week from habits where id = 'h1'",
+    )) as { rows: Record<string, unknown>[] };
+    expect(rows[0]).toMatchObject({
+      schedule_kind: "weekly",
+      schedule_days: [],
+      interval_days: null,
+    });
+    // And the rhythm migration must not have touched the bar.
+    expect(rows[0]!.target_per_week).toBe(4);
+  });
+
+  it("stores a named-day rhythm without disturbing the weekly bar", async () => {
+    await db.exec(
+      `update habits set schedule_kind = 'specific_days', schedule_days = '{1,3,5}' where id = 'h1';`,
+    );
+    const { rows } = (await db.query(
+      "select schedule_days, target_per_week from habits where id = 'h1'",
+    )) as { rows: Record<string, unknown>[] };
+    expect(rows[0]!.schedule_days).toEqual([1, 3, 5]);
+    expect(rows[0]!.target_per_week).toBe(4);
+  });
+
+  it("refuses the one rhythm state the app cannot draw", async () => {
+    // specific_days with an empty list would be a schedule the UI has no way to
+    // render, so the database rejects it as well as the client degrading it.
+    await expect(
+      db.exec(`update habits set schedule_kind = 'specific_days', schedule_days = '{}' where id = 'h1';`),
+    ).rejects.toThrow();
+
+    await db.exec(`update habits set schedule_kind = 'weekly', schedule_days = '{}' where id = 'h1';`);
+  });
+
   it("does not expose habit data to an anonymous database role", async () => {
     // Supabase provides this role; plain Postgres does not.
     await db.exec("do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;");

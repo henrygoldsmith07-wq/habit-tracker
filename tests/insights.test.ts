@@ -240,3 +240,78 @@ describe("the three-tier reading", () => {
     expect(reading.now).toContain("goal is met");
   });
 });
+describe("insights against named days", () => {
+  // 2025-07-07 is a Monday, so offsets 0,2,4 are Mon/Wed/Fri and 1,3,5 are
+  // Tue/Thu/Sat.
+  const plannedDays = [1, 3, 5];
+
+  const onPlanned = [
+    ...weekDays("2025-07-07", [0, 2, 4]),
+    ...weekDays("2025-07-14", [0, 2, 4]),
+    ...weekDays("2025-07-21", [0, 2, 4]),
+  ];
+  const offPlan = [
+    ...weekDays("2025-07-07", [1, 3, 5]),
+    ...weekDays("2025-07-14", [1, 3, 5]),
+    ...weekDays("2025-07-21", [1, 3, 5]),
+  ];
+
+  it("confirms when check-ins land on the days that were named", () => {
+    const found = habitInsights({
+      completedDays: onPlanned,
+      todayISO: "2025-09-10",
+      schedule: SCHEDULE,
+      plannedDays,
+    }).find((i) => i.id === "planned-day-alignment");
+    expect(found?.text).toContain("land on the days you planned");
+    expect(found?.text).toContain("9 of 9");
+    expect(found?.evidence).toBeTruthy();
+  });
+
+  it("reassures rather than scolds when they do not", () => {
+    const found = habitInsights({
+      completedDays: offPlan,
+      todayISO: "2025-09-10",
+      schedule: SCHEDULE,
+      plannedDays,
+    }).find((i) => i.id === "planned-day-alignment");
+    expect(found?.text).toContain("fine");
+    expect(found?.text).toContain("the weekly count is what counts");
+    expect(found?.text.toLowerCase()).not.toMatch(/fail|broken|should|ought/);
+  });
+
+  it("says nothing when the evidence is thin", () => {
+    const found = habitInsights({
+      completedDays: ["2025-07-07", "2025-07-09"],
+      todayISO: "2025-09-10",
+      schedule: SCHEDULE,
+      plannedDays,
+    }).find((i) => i.id === "planned-day-alignment");
+    expect(found).toBeUndefined();
+  });
+
+  it("says nothing when the split is unremarkable", () => {
+    // 5 of 9 on-plan: a real split, but no clear pattern worth showing.
+    const mixed = [...onPlanned.slice(0, 5), ...offPlan.slice(0, 4)];
+    const found = habitInsights({
+      completedDays: mixed,
+      todayISO: "2025-09-10",
+      schedule: SCHEDULE,
+      plannedDays,
+    }).find((i) => i.id === "planned-day-alignment");
+    expect(found).toBeUndefined();
+  });
+
+  it("offers no such insight for a flexible habit, which has no days to compare", () => {
+    const all = habitInsights({ completedDays: onPlanned, todayISO: "2025-09-10", schedule: SCHEDULE });
+    expect(all.some((i) => i.id === "planned-day-alignment")).toBe(false);
+    // An explicitly empty day list is equally not an error.
+    const explicitWeekly = habitInsights({
+      completedDays: onPlanned,
+      todayISO: "2025-09-10",
+      schedule: SCHEDULE,
+      plannedDays: [],
+    });
+    expect(explicitWeekly.some((i) => i.id === "planned-day-alignment")).toBe(false);
+  });
+});

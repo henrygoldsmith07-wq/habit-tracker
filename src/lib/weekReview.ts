@@ -107,7 +107,10 @@ export function buildWeekReview(
     if (!thatWeek) continue;
 
     const paused = isPausedWeek(normalisePauses(view.pauses), weekToReview, weekEnd);
-    const target = targetForWeek(view.schedule, weekToReview);
+    // `targetSchedule` is the versioned bar history; the habit's `rhythm` is
+    // the plan of when it is expected, and never decides what a week is
+    // judged against.
+    const target = targetForWeek(view.targetSchedule, weekToReview);
     const outcome: HabitWeekOutcome = paused
       ? "paused"
       : thatWeek.count >= target

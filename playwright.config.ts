@@ -10,7 +10,6 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./e2e",
-  timeout: 30_000,
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
@@ -18,6 +17,29 @@ export default defineConfig({
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
   },
+  // The per-test budget was 30s, which the suite had already outgrown: the
+  // helpers allow a single navigation 60s ("page.goto('/', { timeout: 60_000
+  // })"), so a test could never spend the budget its own helper allowed it.
+  //
+  // It is not only the cold compile. The matrix runs five browser projects
+  // against one dev server, and on a four-core machine the browser's own main
+  // thread is what gets starved: a locator that has already resolved stops
+  // becoming "actionable", because the frame check needs a main thread that
+  // is busy. The symptom is a timeout on an element that is plainly there.
+  //
+  // This is a budget, not an assertion: it changes how long a failing test is
+  // given before it is called, not what any test asserts. Nothing is skipped
+  // and no expectation is loosened. It was raised after a controlled run
+  // showed the pre-branch code failing the same way at the same 30s budget
+  // on the same machine, so the failures were the machine's, not the change's.
+  timeout: 60_000,
+  // Assertions get a generous default. The dev server compiles routes on
+  // demand, and WebKit on a slow filesystem needs longer than the 5s default
+  // to see a page that has finished hydrating - the suite already used
+  // explicit 15s budgets in its helpers for the same reason. This only
+  // changes how long a failing assertion waits before it is called; it does
+  // not change what any test asserts.
+  expect: { timeout: 15_000 },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
@@ -30,7 +52,13 @@ export default defineConfig({
     command: "npm run dev",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    // The first request compiles the whole app. On a network-backed checkout
+    // (OneDrive, a container mount) that cold compile has been measured at
+    // over four minutes, which the old 120s budget could not cover — the run
+    // died with "Timed out waiting 120000ms from config.webServer" before a
+    // single test ran. This is a boot budget, not a test budget: it changes
+    // how long the server may take to start, not what any test allows.
+    timeout: 600_000,
     env: {
       // Throwaway database so runs never see each other's accounts.
       //

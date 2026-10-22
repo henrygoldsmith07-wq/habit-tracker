@@ -140,6 +140,43 @@ archive a habit without recording it.
 Exports carry target history and pauses, so a restore keeps the meaning of every
 past week.
 
+### A rhythm is not a bar
+
+A habit is not always "any N days". Sometimes it is gym on Monday, Wednesday and
+Friday, a medication every second day, or twenty minutes of reading on any four
+days. That shape used to have nowhere to live except the habit's *name*
+("Read 20min 3x/wk"), where the app could not see it.
+
+So a habit also carries a **rhythm** (`schedule_kind`, `schedule_days`,
+`interval_days`, plus optional `duration_minutes`, `target_quantity`,
+`unit_label`), and one rule governs it:
+
+> **A rhythm says when a habit is expected. It never says what counts as
+> success.**
+
+`target_per_week` remains the only bar. Adaptive targets, resilience, streaks and
+`habit_targets` read it exactly as before, which is what lets a rhythm exist
+without disturbing the historical-target work above. Conflating the two would
+mean a habit whose days drift starts being re-scored every time the goalposts
+move.
+
+Three consequences worth stating plainly:
+
+- Naming days is a **plan, not a fence**. The Today list says how many planned
+  days are still to come and adds "any other day counts too". Checking in on a
+  Saturday still counts, still meets the weekly bar, and is not remarked on.
+- The rhythm only ever *seeds* `target_per_week` when you pick it in the form —
+  three named days suggest a three-day bar. It never lowers or raises a bar you
+  already set, because that is a decision you make and it is versioned as one.
+- The one observation drawn from a rhythm compares check-ins to the days you
+  named. When they mostly do not match, it says the weekly count is what counts
+  and that the plan is yours to move — it does not call the mismatch a miss.
+
+A half-specified rhythm (named days with no days, an interval of zero) degrades
+to the flexible weekly habit rather than being stored, in `normaliseSchedule` and
+again as a database constraint. Older exports have no rhythm keys and restore as
+the flexible habit they always were.
+
 ### Offline
 
 Offline edits queue locally and replay oldest-first; a direct online write
@@ -289,15 +326,21 @@ Unit tests cover streak/week semantics, DST-safe date maths and clock
 rollover, the offline replay engine, storage corruption recovery, the versioned
 Pulse mirror contract, import/export robustness, backend data isolation
 (cross-user access attempts through the query layer), auth primitives, and the
-behaviour of an unreachable database. Everything touching the backend runs
-against in-process PGlite, so the suite needs no database service and can
+behaviour of an unreachable database. Scheduling is covered at three levels:
+`tests/schedule.test.ts` pins the rhythm model and the four habits it exists to
+express, `tests/schedule.db.test.ts` drives real SQL to prove a rhythm persists
+and that switching rhythm clears what no longer applies, and
+`tests/scheduling-ui.test.ts` asserts the copy and control semantics that would
+otherwise erode one wording change at a time. Everything touching the backend
+runs against in-process PGlite, so the suite needs no database service and can
 never reach a real one. `tests/migrations.test.ts` additionally executes every
 file in `supabase/migrations/` against PGlite and asserts the tables, the
-target-version backfill and that an anonymous role cannot read habit data — a
-migration that does not apply is caught in the unit suite rather than at first
-habit creation in CI. E2E drives the real app end-to-end — signup, check-ins,
-offline replay, multi-tab sync — against a throwaway Postgres service in CI,
-which applies all migrations in filename order.
+target-version backfill, that a pre-existing habit keeps the flexible weekly
+rhythm, and that an anonymous role cannot read habit data — a migration that does
+not apply is caught in the unit suite rather than at first habit creation in CI.
+E2E drives the real app end-to-end — signup, check-ins, offline replay, multi-tab
+sync — against a throwaway Postgres service in CI, which applies all migrations
+in filename order.
 
 ## Scripts
 

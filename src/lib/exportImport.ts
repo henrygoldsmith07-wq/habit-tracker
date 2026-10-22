@@ -1,5 +1,6 @@
 import type { DbCheckin, DbHabitExport, HabitExportV1 } from "./types";
 import { isValidISODate } from "./date";
+import { normaliseSchedule } from "./schedule";
 
 /** The export bundle version this build writes. Imports accept exactly this. */
 export const EXPORT_SCHEMA_VERSION = 1;
@@ -145,6 +146,11 @@ function sanitizeHabit(h: DbHabitExport): DbHabitExport {
           }))
           .sort((a, b) => (a.startDay < b.startDay ? -1 : 1))
       : [],
+    // Rhythm travels too, so a backup restores *when* a habit was expected and
+    // not only how often. A file written before this existed has no schedule
+    // keys, and normaliseSchedule reads that as the flexible weekly habit it
+    // always was.
+    schedule: normaliseSchedule(h.schedule),
   };
 }
 

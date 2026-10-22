@@ -16,6 +16,8 @@ import { DEFAULT_WEEK_START, msUntilNextLocalMidnight, todayISO, toWeekStart, ty
 import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
 import type { TargetVersion } from "./targets";
+import { normaliseSchedule, type HabitSchedule } from "./schedule";
+import { scheduleToRow } from "./scheduleRow";
 import {
   buildLocalMirror,
   clearLocalMirror,
@@ -57,8 +59,15 @@ export interface HabitInput {
   targetPerWeek: number;
   colour: string;
   /**
+  /**
+   * When the habit is expected. Optional so every existing caller - and the
+   * offline queue's older payloads - keeps working; absent means the flexible
+   * weekly habit that was the only shape before.
+   */
+  schedule?: HabitSchedule;
+  /**
    * The person's own reason for this habit, in their words. Optional and
-   * display-only — no scoring rule reads it. Empty means not written yet.
+   * display-only - no scoring rule reads it. Empty means not written yet.
    */
   why?: string;
 }
@@ -66,7 +75,7 @@ export interface HabitInput {
 /**
  * Optional metadata attached to a check-in when it is logged. Both fields are
  * display-only: they never touch a streak, floor, target, resilience, or
- * insight (there are tests that fail if that ever changes). A plain ✓ toggle
+ * insight (there are tests that fail if that ever changes). A plain "" toggle
  * passes none, and the optimistic row preserves any note already there.
  */
 export interface CheckinMeta {
@@ -250,10 +259,13 @@ export function useHabitData() {
           name: p.name,
           target_per_week: p.target_per_week,
           colour: p.colour,
+          // Present on writes made by current builds, absent on older queued
+          // ones - the route treats an absent schedule as "leave it alone".
+          ...(p.schedule !== undefined ? { schedule: p.schedule } : {}),
           // The day the change was *made*, not replayed: the queue carries the
           // original effective_day, and only payloads from builds that predate
           // it fall back to today. Re-dating a retarget to the replay day
-          // would silently move which week the new target lands in — the one
+          // would silently move which week the new target lands in - the one
           // thing the historical-target ledger promises never to do.
           effective_day: p.effective_day ?? todayRef.current,
           // The person's reason travels on replay exactly as on a direct
@@ -472,7 +484,7 @@ export function useHabitData() {
         setError(`Active habit limit (${MAX_ACTIVE_HABITS}) reached — archive one to make room.`);
         return;
       }
-      // `created_day` rides inside the payload on every path — online, queued
+      // `created_day` rides inside the payload on every path - online, queued
       // offline, and re-queued after a failed attempt. It is not decoration:
       // the habit's first target version is anchored to this day, and only the
       // client knows which calendar day the person is living in. Left off, the
@@ -485,6 +497,9 @@ export function useHabitData() {
         target_per_week: input.targetPerWeek,
         colour: input.colour,
         sort_order: habits?.length ?? 0,
+        // Normalised before it leaves the tab, so the offline queue and the
+        // online request cannot disagree about what was stored.
+        schedule: normaliseSchedule(input.schedule),
         created_day: createdDay,
         // Travels with the payload on every path for the same reason as
         // created_day: dropping it on an offline queue would silently discard
@@ -501,7 +516,8 @@ export function useHabitData() {
         markChanged();
         setQueueSize(readQueue().length);
         setNotice("Offline — habit queued and will sync when reconnected.");
-        // Optimistic placeholder
+        // Optimistic placeholder. The rhythm rides along so an offline habit
+        // renders on the intended days before it has ever reached a server.
         const temp: DbHabit = {
           id: tempId,
           user_id: "pending",
@@ -511,6 +527,7 @@ export function useHabitData() {
           sort_order: habits?.length ?? 0,
           archived: false,
           created_at: new Date().toISOString(),
+          ...scheduleToRow(payload.schedule),
         };
         setHabits((c) => [...(c ?? []), temp]);
         return;
@@ -543,12 +560,16 @@ export function useHabitData() {
       setError("Name required");
       return;
     }
+    // Normalised once, used on every path below — offline queue, optimistic
+    // row, and online PATCH must agree on the rhythm or the update silently
+    // drops it on exactly one of them.
+    const schedule = normaliseSchedule(input.schedule);
     if (!isOnline()) {
       // `effective_day` travels with the update on both paths, for the same
       // reason a check-in carries its own day: the server must learn which
       // calendar day this change was made on. `targetOn` scores every week
       // against the version in force when that week started, so the effective
-      // day decides whether a retarget lands this week or the next — and a
+      // day decides whether a retarget lands this week or the next - and a
       // serverless server runs in UTC, which is the wrong day for anyone east
       // or west of it.
       const update = {
@@ -557,11 +578,14 @@ export function useHabitData() {
         colour: input.colour,
         effective_day: todayRef.current,
         why: input.why?.trim().slice(0, 200) ?? "",
+        // Normalised before it leaves the tab, so the offline queue and the
+        // online request cannot disagree about what was stored.
+        schedule,
       };
       enqueue({ kind: "update_habit", payload: { id, ...update } });
       markChanged();
       setQueueSize(readQueue().length);
-      setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour } : h)));
+      setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, ...scheduleToRow(schedule) } : h)));
       setNotice("Offline — update queued.");
       return;
     }
@@ -573,6 +597,9 @@ export function useHabitData() {
         colour: input.colour,
         effective_day: todayRef.current,
         why: input.why?.trim().slice(0, 200) ?? "",
+        // Normalised before it leaves the tab, so the offline queue and the
+        // online request cannot disagree about what was stored.
+        schedule,
       }),
     });
     if (!res.ok) {

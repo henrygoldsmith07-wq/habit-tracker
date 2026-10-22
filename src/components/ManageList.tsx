@@ -65,14 +65,26 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
           // the mounted form when the row changes underneath it, so a habit
           // edited and immediately reopened could show the value from before
           // the save landed. Including the stored fields means the form always
-          // re-seeds from what is actually persisted — including a server-side
+          // re-seeds from what is actually persisted - including a server-side
           // normalisation, which is the honest thing to show.
           key={
             editing
               ? `edit:${editing.id}:${editing.name}:${editing.targetPerWeek}:${editing.colour}:${editing.why ?? ""}`
               : "new"
           }
-          initial={editing ? { name: editing.name, targetPerWeek: editing.targetPerWeek, colour: editing.colour, why: editing.why } : undefined}
+          initial={
+            editing
+              ? {
+                  name: editing.name,
+                  targetPerWeek: editing.targetPerWeek,
+                  colour: editing.colour,
+                  why: editing.why,
+                  // The habit's own rhythm, so editing shows what it actually is
+                  // rather than resetting to the flexible default.
+                  schedule: editing.rhythm,
+                }
+              : undefined
+          }
           submitLabel={editing ? "Save changes" : "Add habit"}
           onSubmit={(input) => {
             if (editing) void updateHabit(editing.id, input);

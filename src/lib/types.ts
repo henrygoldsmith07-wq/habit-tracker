@@ -3,6 +3,7 @@
  * These mirror the tables in supabase/migrations/0001_initial_schema.sql.
  */
 import type { PauseInterval } from "./pauses";
+import type { HabitSchedule, ScheduleKind } from "./schedule";
 import type { TargetVersion } from "./targets";
 
 export interface DbHabit {
@@ -21,6 +22,22 @@ export interface DbHabit {
    */
   why?: string;
   created_at: string;
+  /**
+   * When this habit is expected, as opposed to how much counts as success.
+   *
+   * Optional because rows genuinely lack these: habits written before
+   * migration 0003, and local mirrors cached by an older build. `scheduleFromRow`
+   * reads an absent value as the flexible weekly habit, which is what every
+   * pre-migration habit was.
+   */
+  schedule_kind?: ScheduleKind;
+  /** JS day indices 0-6; empty unless `schedule_kind` is `specific_days`. */
+  schedule_days?: number[];
+  interval_days?: number | null;
+  duration_minutes?: number | null;
+  target_quantity?: number | null;
+  unit_label?: string | null;
+  preferred_time?: string | null;
 }
 
 export interface DbCheckin {
@@ -47,6 +64,8 @@ export interface DbHabitExport extends DbHabit {
   targets?: TargetVersion[];
   /** Intentional inactivity, oldest first. */
   pauses?: PauseInterval[];
+  /** Rhythm. Older bundles omit it, which means the flexible weekly habit. */
+  schedule?: HabitSchedule;
 }
 
 /** Export bundle shape (versioned) for import/export and backup. */
