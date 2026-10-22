@@ -1,4 +1,4 @@
-import { addDays, WEEK_START_LABELS, type WeekStart } from "./date";
+import { addDays, daysBetween, WEEK_START_LABELS, type WeekStart } from "./date";
 
 /**
  * How a habit is meant to happen, beyond "N times a week".
@@ -175,15 +175,6 @@ export function plannedDaysInWeek(
   }
 
   return [];
-}
-
-/** Whole days from `from` to `to`; negative when `to` comes first. */
-function daysBetween(from: string, to: string): number {
-  const anchor = (iso: string): number => {
-    const [y, m, d] = iso.split("-").map(Number);
-    return Date.UTC(y!, m! - 1, d!);
-  };
-  return Math.round((anchor(to) - anchor(from)) / 86_400_000);
 }
 
 /** True when this habit claims particular days, so a "left this week" is meaningful. */

@@ -177,6 +177,25 @@ to the flexible weekly habit rather than being stored, in `normaliseSchedule` an
 again as a database constraint. Older exports have no rhythm keys and restore as
 the flexible habit they always were.
 
+### A reminder that never leaves the page
+
+Habits with named days (or an interval) can turn on one quiet line
+("Today is one of your planned days for Gym. Any other day still counts too"),
+shown on the Today tab. It follows the same rules as the evening nudge: there
+are no browser notifications, no push, no sound, and no permission prompt —
+a sentence in the list, nothing else.
+
+Four conditions gate it, and each is a parameter rather than an environment
+assumption (`shouldShowReminder` in `src/lib/reminder.ts`): the person opted
+in per habit, today is a day the habit itself planned (`isPlannedToday` —
+weekday match for named days, whole multiple of the interval from the
+habit's creation day otherwise), today's check-in has not happened, and it is
+past noon local time. The line cancels itself on the same render the check-in
+flips, because `doneToday` is a live input to the check. A flexible habit is
+never offered the toggle at all — there is no honest sense in which today was
+"planned" for it, and pretending otherwise would re-introduce the schedule the
+person declined.
+
 ### Offline
 
 Offline edits queue locally and replay oldest-first; a direct online write
@@ -360,7 +379,11 @@ behaviour of an unreachable database. Scheduling is covered at three levels:
 express, `tests/schedule.db.test.ts` drives real SQL to prove a rhythm persists
 and that switching rhythm clears what no longer applies, and
 `tests/scheduling-ui.test.ts` asserts the copy and control semantics that would
-otherwise erode one wording change at a time. Everything touching the backend
+otherwise erode one wording change at a time — including the reminder's silence
+conditions and its refusal to speak in debt language. `tests/reminder.test.ts`
+pins the reminder's own math: a named-day habit plans exactly its weekdays, an
+interval habit plans whole multiples from its anchor and no day before it, and
+a flexible habit plans nothing at all. Everything touching the backend
 runs against in-process PGlite, so the suite needs no database service and can
 never reach a real one. `tests/migrations.test.ts` additionally executes every
 file in `supabase/migrations/` against PGlite and asserts the tables, the
