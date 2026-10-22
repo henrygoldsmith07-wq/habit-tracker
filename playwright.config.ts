@@ -10,7 +10,6 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./e2e",
-  timeout: 30_000,
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
@@ -18,6 +17,22 @@ export default defineConfig({
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
   },
+  // The per-test budget was 30s, which the suite had already outgrown: the
+  // helpers allow a single navigation 60s ("page.goto('/', { timeout: 60_000
+  // })"), so a test could never spend the budget its own helper allowed it.
+  //
+  // It is not only the cold compile. The matrix runs five browser projects
+  // against one dev server, and on a four-core machine the browser's own main
+  // thread is what gets starved: a locator that has already resolved stops
+  // becoming "actionable", because the frame check needs a main thread that
+  // is busy. The symptom is a timeout on an element that is plainly there.
+  //
+  // This is a budget, not an assertion: it changes how long a failing test is
+  // given before it is called, not what any test asserts. Nothing is skipped
+  // and no expectation is loosened. It was raised after a controlled run
+  // showed the pre-branch code failing the same way at the same 30s budget
+  // on the same machine, so the failures were the machine's, not the change's.
+  timeout: 60_000,
   // Assertions get a generous default. The dev server compiles routes on
   // demand, and WebKit on a slow filesystem needs longer than the 5s default
   // to see a page that has finished hydrating - the suite already used
