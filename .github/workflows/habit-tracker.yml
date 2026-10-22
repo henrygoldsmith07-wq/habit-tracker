@@ -2,6 +2,7 @@ name: Habit Tracker
 
 on:
   push:
+    branches: [main]
     paths:
       - "**"
       - ".github/workflows/habit-tracker.yml"
@@ -21,8 +22,8 @@ jobs:
       run:
         working-directory: .
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
@@ -56,8 +57,8 @@ jobs:
     env:
       DATABASE_URL: postgres://habit:habit@127.0.0.1:5432/habit
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
@@ -77,7 +78,7 @@ jobs:
       # Browser matrix: Chromium, Firefox and WebKit (mobile Safari runs on WebKit).
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-report

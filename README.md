@@ -62,13 +62,14 @@ One small server, no platform dependency:
   runs [PGlite](https://pglite.dev) — Postgres compiled to WASM — in-process,
   so local development and the test suite need no database service at all.
   Same SQL either way.
-- **First-party auth**: email + password hashed with salted scrypt; sessions
-  are opaque 32-byte tokens in httpOnly `SameSite=Lax` cookies — only their
-  SHA-256 is stored server-side. Every data query is scoped by the session's
-  user id in SQL, and credential endpoints are rate limited (50 attempts per
-  IP per 10 minutes by default; `HABIT_RATE_LIMIT_MAX` overrides it, and the
-  E2E suite is the only thing that should). No auth provider, no SDK: Postgres
-  is storage, nothing more.
+- **Auth.js (NextAuth v5)** with two ways in and one account behind them:
+  **Google** sign-in, and **email + password** hashed with salted scrypt. The
+  session is a signed, httpOnly `SameSite=Lax` JWT cookie capped at 30 days.
+  Every data query is scoped by the session's user id in SQL, and both
+  credential paths are rate limited (50 attempts per IP per 10 minutes by
+  default; `HABIT_RATE_LIMIT_MAX` overrides it, and the E2E suite is the only
+  thing that should). Postgres stores the users; Google is only ever asked who
+  someone is.
 - **Hosting**: anywhere, including serverless. `DATABASE_URL` is what makes
   that work — the filesystem on Vercel and friends is read-only and wiped
   between invocations, so the PGlite fallback is for development only.
@@ -82,6 +83,28 @@ npm run dev          # http://localhost:3000 — creates ./data/pgdata
 
 Create an account from the sign-in screen. That's the whole setup: with no
 `DATABASE_URL`, the app boots its own Postgres in-process.
+
+#### Google sign-in (optional)
+
+The "Continue with Google" button appears only when Google is configured, so
+the app runs fine without it. To switch it on, create an OAuth 2.0 Client ID
+(type: *Web application*) in the
+[Google Cloud console](https://console.cloud.google.com/apis/credentials),
+add `http://localhost:3000/api/auth/callback/google` as an authorised redirect
+URI, and put this in `.env.local`:
+
+```bash
+AUTH_SECRET=          # openssl rand -base64 32
+AUTH_GOOGLE_ID=
+AUTH_GOOGLE_SECRET=
+```
+
+In production the redirect URI is `https://<your-domain>/api/auth/callback/google`,
+and `AUTH_SECRET` is required whether or not Google is enabled.
+
+Signing in with Google using the address of an existing password account
+**links** the two — same account, same habits, either way in. An account
+created through Google has no password until one is set.
 
 ### Deploying
 
