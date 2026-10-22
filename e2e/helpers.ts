@@ -62,10 +62,18 @@ export async function addHabitViaUi(page: Page, name: string, why?: string): Pro
     // failure reads as "the form never appeared", which looks like a product
     // bug and is not one. So the click is retried: the button is still there
     // when the tab did not open, and is gone once it did.
+    //
+    // The click also gets a budget of its own, in the same spirit as the
+    // assertion timeout and the navigation budget: Playwright waits for the
+    // element to be *stable* before it presses, and that check needs two
+    // animation frames - which a busy machine does not always hand over
+    // quickly. A five-second budget was not enough; the trace showed the
+    // click never getting past "waiting for element to be visible, enabled
+    // and stable".
     for (let attempt = 0; attempt < 3; attempt++) {
-      await manageLink.click({ timeout: 5_000 }).catch(() => undefined);
+      await manageLink.click({ timeout: 15_000 }).catch(() => undefined);
       const opened = await nameField
-        .waitFor({ state: "visible", timeout: 5_000 })
+        .waitFor({ state: "visible", timeout: 3_000 })
         .then(() => true)
         .catch(() => false);
       if (opened) break;
