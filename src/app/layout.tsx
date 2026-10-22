@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { connection, headers } from "next/server";
+import { headers } from "next/headers";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { THEME_INIT_SCRIPT } from "@/lib/themeScript";
