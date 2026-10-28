@@ -155,13 +155,26 @@ function sanitizeHabit(h: DbHabitExport): DbHabitExport {
 }
 
 function sanitizeCheckin(c: DbCheckin): DbCheckin {
-  return {
+  const clean: DbCheckin = {
     id: String(c.id),
     habit_id: String(c.habit_id),
     day: String(c.day),
     completed: Boolean(c.completed),
     created_at: isISODate(c.created_at) ? c.created_at : new Date().toISOString(),
   };
+  // The optional columns travel too. The CSV export has always carried them,
+  // so the JSON restore format must not be the lossier of the two: a backup
+  // that silently dropped every amount and note would thin the very log it
+  // exists to preserve. A key is written only when there is something real to
+  // restore, so "absent" means "nothing was logged", never "clear this".
+  if (typeof c.value === "number" && Number.isFinite(c.value) && c.value >= 0) {
+    clean.value = c.value;
+  }
+  if (typeof c.note === "string") {
+    const note = c.note.trim().slice(0, 500);
+    if (note) clean.note = note;
+  }
+  return clean;
 }
 
 function validateHabit(h: unknown): string | null {
