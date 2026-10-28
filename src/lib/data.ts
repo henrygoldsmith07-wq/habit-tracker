@@ -56,9 +56,10 @@ interface HabitDataPayload {
 
 export interface HabitInput {
   name: string;
+  /** The weekly bar, 1-7. The only number any scoring rule reads. */
   targetPerWeek: number;
+  /** A 6-digit hex colour, e.g. #6366f1. */
   colour: string;
-  /**
   /**
    * When the habit is expected. Optional so every existing caller - and the
    * offline queue's older payloads - keeps working; absent means the flexible
