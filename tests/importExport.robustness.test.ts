@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_SCHEMA_VERSION, buildCheckinsCsv, buildExport, exportableRows, parseImportJSON, validateImport } from "../src/lib/exportImport";
+import {
+  EXPORT_SCHEMA_VERSION,
+  buildCheckinsCsv,
+  buildExport,
+  exportableRows,
+  findDuplicateCheckin,
+  parseImportJSON,
+  validateImport,
+} from "../src/lib/exportImport";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 const habit: DbHabit = {
@@ -135,6 +143,25 @@ describe("placeholder safety at the export/import boundary", () => {
     const result = validateImport(exp);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("placeholder");
+  });
+});
+
+describe("import check-in identity", () => {
+  it("rejects a second row for the same habit and day", () => {
+    const duplicate = findDuplicateCheckin([
+      { habit_id: "h1", day: "2025-07-04" },
+      { habit_id: "h1", day: "2025-07-04" },
+    ]);
+    expect(duplicate).toBe("h1:2025-07-04");
+  });
+
+  it("allows the same day for different habits", () => {
+    expect(
+      findDuplicateCheckin([
+        { habit_id: "h1", day: "2025-07-04" },
+        { habit_id: "h2", day: "2025-07-04" },
+      ]),
+    ).toBeNull();
   });
 });
 

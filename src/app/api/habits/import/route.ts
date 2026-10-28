@@ -3,6 +3,7 @@ import { listHabits, upsertCheckin, upsertImportedHabit, withTransaction } from 
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate } from "@/lib/date";
+import { findDuplicateCheckin } from "@/lib/exportImport";
 import { HABIT_ID, HEX_COLOUR, readJsonBody } from "@/lib/validation";
 
 /**
@@ -139,6 +140,9 @@ export async function POST(req: NextRequest) {
     }
     checkins.push(checkin);
   }
+  const duplicate = findDuplicateCheckin(checkins);
+  if (duplicate) return json({ error: `duplicate checkin for ${duplicate}` }, 400);
+
   const knownIds = new Set(habits.map((h) => h.id));
   for (const c of checkins) {
     if (!knownIds.has(c.habit_id)) return json({ error: `checkin references unknown habit ${c.habit_id}` }, 400);

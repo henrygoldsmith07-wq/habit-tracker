@@ -92,15 +92,23 @@ export function validateImport(raw: unknown): ImportResult {
     if (err) return { ok: false, error: `checkin: ${err}` };
   }
 
-  // Check uniqueness: one checkin per habit per day
-  const seen = new Set<string>();
-  for (const c of o.checkins as DbCheckin[]) {
-    const key = `${c.habit_id}:${c.day}`;
-    if (seen.has(key)) return { ok: false, error: `duplicate checkin for ${key}` };
-    seen.add(key);
-  }
+  const duplicate = findDuplicateCheckin(o.checkins as DbCheckin[]);
+  if (duplicate) return { ok: false, error: `duplicate checkin for ${duplicate}` };
 
   return { ok: true, data: o as unknown as HabitExportV1 };
+}
+
+/** Return the first duplicate habit/day identity in import order, if any. */
+export function findDuplicateCheckin(
+  checkins: readonly Pick<DbCheckin, "habit_id" | "day">[],
+): string | null {
+  const seen = new Set<string>();
+  for (const checkin of checkins) {
+    const key = `${checkin.habit_id}:${checkin.day}`;
+    if (seen.has(key)) return key;
+    seen.add(key);
+  }
+  return null;
 }
 
 export function parseImportJSON(json: string): ImportResult {
