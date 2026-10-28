@@ -229,6 +229,19 @@ function validateCheckin(c: unknown, habits: DbHabitExport[]): string | null {
   if (typeof o.day !== "string" || !isValidISODate(o.day)) return "day YYYY-MM-DD";
   if (typeof o.completed !== "boolean") return "completed boolean";
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
+  // Optional columns must be well-formed when present, under the same rules the
+  // import route and PUT /api/checkins enforce. Absent stays legal: v1 bundles
+  // never carried them, and "no key" means "leave what is stored" on import.
+  if (o.value !== undefined && o.value !== null && (typeof o.value !== "number" || !Number.isFinite(o.value) || o.value < 0)) {
+    return "value non-negative number or null";
+  }
+  if (
+    o.note !== undefined &&
+    o.note !== null &&
+    (typeof o.note !== "string" || o.note.trim().length < 1 || o.note.trim().length > 500)
+  ) {
+    return "note 1-500 characters or null";
+  }
   if (!habits.some((h) => h.id === o.habit_id)) return `habit_id ${o.habit_id} not in habits`;
   return null;
 }

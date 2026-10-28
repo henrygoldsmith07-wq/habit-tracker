@@ -103,7 +103,13 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const checkins: Array<{ habit_id: string; day: string; completed: boolean }> = [];
+  // Optional columns are accepted with the same rules PUT /api/checkins
+  // enforces, so a bundle and a live write cannot disagree about what the
+  // columns may hold. Presence is meaning here too: a key that is absent
+  // leaves whatever is already stored (a restore merges rather than wipes),
+  // while a present key — including an explicit null — is set authoritatively,
+  // which is what "this bundle is the record" has to mean.
+  const checkins: Array<{ habit_id: string; day: string; completed: boolean; value?: number | null; note?: string | null }> = [];
   for (const raw of rawCheckins) {
     const c = raw as Record<string, unknown>;
     if (typeof c.habit_id !== "string" || typeof c.day !== "string") {
@@ -112,7 +118,26 @@ export async function POST(req: NextRequest) {
     if (!isValidISODate(c.day) || typeof c.completed !== "boolean") {
       return json({ error: "checkin day/completed invalid" }, 400);
     }
-    checkins.push({ habit_id: c.habit_id as string, day: c.day as string, completed: c.completed as boolean });
+    const checkin: { habit_id: string; day: string; completed: boolean; value?: number | null; note?: string | null } = {
+      habit_id: c.habit_id as string,
+      day: c.day as string,
+      completed: c.completed as boolean,
+    };
+    if ("value" in c) {
+      const v = c.value;
+      if (v !== null && (typeof v !== "number" || !Number.isFinite(v) || v < 0)) {
+        return json({ error: "checkin value must be a non-negative number or null" }, 400);
+      }
+      checkin.value = v === null ? null : (v as number);
+    }
+    if ("note" in c) {
+      const n = c.note;
+      if (n !== null && (typeof n !== "string" || n.trim().length < 1 || n.trim().length > 500)) {
+        return json({ error: "checkin note must be 1-500 characters or null" }, 400);
+      }
+      checkin.note = n === null ? null : (n as string).trim();
+    }
+    checkins.push(checkin);
   }
   const knownIds = new Set(habits.map((h) => h.id));
   for (const c of checkins) {

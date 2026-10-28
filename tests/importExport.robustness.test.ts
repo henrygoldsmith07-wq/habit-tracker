@@ -186,6 +186,19 @@ describe("schema backward compatibility (golden v1 fixture)", () => {
     expect(hostile.checkins[0]!.note).toBe("x");
   });
 
+  it("accepts an amount and note on an imported check-in and rejects malformed ones", () => {
+    const good = {
+      ...checkin("c1", "2025-07-01"),
+      value: 20,
+      note: "twenty pages",
+    };
+    expect(validateImport({ version: 1, exportedAt: "2025-07-05T00:00:00.000Z", habits: [habit], checkins: [good], settings: { pulseOptIn: false } }).ok).toBe(true);
+    const base = { version: 1, exportedAt: "2025-07-05T00:00:00.000Z", habits: [habit], settings: { pulseOptIn: false } };
+    expect(validateImport({ ...base, checkins: [{ ...checkin("c2", "2025-07-02"), value: -5 }] }).ok).toBe(false);
+    expect(validateImport({ ...base, checkins: [{ ...checkin("c3", "2025-07-03"), note: "   " }] }).ok).toBe(false);
+    expect(validateImport({ ...base, checkins: [{ ...checkin("c4", "2025-07-04"), note: "x".repeat(501) }] }).ok).toBe(false);
+  });
+
   it("a first-release backup still imports, byte for byte unchanged", () => {
     const parsed = parseImportJSON(GOLDEN_V1);
     expect(parsed.ok).toBe(true);
