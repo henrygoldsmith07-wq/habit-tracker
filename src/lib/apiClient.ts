@@ -48,9 +48,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<ApiResul
       headers: { "content-type": "application/json" },
       ...init,
     });
-    const body = await res.json().catch(() => ({}));
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
     if (!res.ok) {
-      return { ok: false, status: res.status, message: body.error ?? `Request failed (${res.status})` };
+      // The message reaches setError() and is rendered as text, so it must be
+      // a string. An upstream proxy can answer with a structured error body
+      // ({error: {code, ...}}), and handing that object through would turn a
+      // handled 502 into "Objects are not valid as a React child". Only a
+      // non-empty string is accepted; anything else falls back to the generic
+      // message, which still carries the status.
+      const detail = body.error;
+      const message =
+        typeof detail === "string" && detail.trim() ? detail : `Request failed (${res.status})`;
+      return { ok: false, status: res.status, message };
     }
     return { ok: true, data: body as T };
   } catch (e) {
