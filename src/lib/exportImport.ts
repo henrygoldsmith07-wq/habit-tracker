@@ -280,9 +280,14 @@ export function buildCheckinsCsv(
   checkins: readonly DbCheckin[],
 ): string {
   const names = new Map(habits.map((h) => [h.id, h.name]));
+  // Habit position is looked up once per row, not twice per comparison: the
+  // old comparator called findIndex inside the sort, which made the ordering
+  // O(checkins × habits) — the export of a years-long log paid for it every
+  // single time it was taken.
+  const order = new Map(habits.map((h, i) => [h.id, i]));
   const rows = [...checkins].sort((a, b) => {
-    const orderA = habits.findIndex((h) => h.id === a.habit_id);
-    const orderB = habits.findIndex((h) => h.id === b.habit_id);
+    const orderA = order.get(a.habit_id) ?? habits.length;
+    const orderB = order.get(b.habit_id) ?? habits.length;
     if (orderA !== orderB) return orderA - orderB;
     return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
   });

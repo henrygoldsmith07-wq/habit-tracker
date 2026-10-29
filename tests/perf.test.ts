@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bestStreak, completionRate, currentStreak, weekCounts } from "../src/lib/streaks";
 import { buildLocalMirror } from "../src/lib/mirror";
-import { exportableRows } from "../src/lib/exportImport";
+import { buildCheckinsCsv, exportableRows } from "../src/lib/exportImport";
 import { deriveViews } from "../src/lib/derive";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
@@ -79,9 +79,12 @@ describe("large histories (20 habits × ~6 years)", () => {
     const t0 = performance.now();
     const mirror = buildLocalMirror(habitRows, checkinRows, "2025-12-31");
     const clean = exportableRows(habitRows, checkinRows);
+    const csv = buildCheckinsCsv(habitRows, checkinRows);
     const elapsed = performance.now() - t0;
     expect(mirror.habits).toHaveLength(20);
     expect(clean.habits).toHaveLength(20);
+    // ~7k rows, one line each plus the header.
+    expect(csv.split("\n")).toHaveLength(checkinRows.length + 2);
     expect(elapsed).toBeLessThan(1000);
   });
 
