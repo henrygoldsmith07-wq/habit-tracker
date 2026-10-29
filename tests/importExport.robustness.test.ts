@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_SCHEMA_VERSION, buildCheckinsCsv, buildExport, exportableRows, parseImportJSON, validateImport } from "../src/lib/exportImport";
+import {
+  EXPORT_SCHEMA_VERSION,
+  buildCheckinsCsv,
+  buildExport,
+  exportableRows,
+  findDuplicateCheckin,
+  parseImportJSON,
+  validateImport,
+} from "../src/lib/exportImport";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 const habit: DbHabit = {
@@ -138,6 +146,25 @@ describe("placeholder safety at the export/import boundary", () => {
   });
 });
 
+describe("import check-in identity", () => {
+  it("rejects a second row for the same habit and day", () => {
+    const duplicate = findDuplicateCheckin([
+      { habit_id: "h1", day: "2025-07-04" },
+      { habit_id: "h1", day: "2025-07-04" },
+    ]);
+    expect(duplicate).toBe("h1:2025-07-04");
+  });
+
+  it("allows the same day for different habits", () => {
+    expect(
+      findDuplicateCheckin([
+        { habit_id: "h1", day: "2025-07-04" },
+        { habit_id: "h2", day: "2025-07-04" },
+      ]),
+    ).toBeNull();
+  });
+});
+
 describe("schema backward compatibility (golden v1 fixture)", () => {
   // A bundle exactly as the first release produced it. If this ever stops
   // importing, old backups have silently become unreadable.
@@ -154,6 +181,50 @@ describe("schema backward compatibility (golden v1 fixture)", () => {
     ],
     "settings": { "pulseOptIn": false }
   }`;
+
+  // The optional columns ride on a check-in exactly as `why` rides on a habit:
+  // the CSV export carries them, so the JSON restore format must not be the
+  // lossier of the two. Absent stays absent — an export of a plain ✓ must not
+  // grow keys that would clear a note another path stored.
+  it("carries a check-in's amount and note through the JSON export", () => {
+    const exp = buildExport({
+      habits: [habit],
+      checkins: [
+        { ...checkin("c1", "2025-07-01"), value: 20, note: "twenty pages" },
+        { ...checkin("c2", "2025-07-02"), value: null, note: null },
+        checkin("c3", "2025-07-03"),
+      ],
+      pulseOptIn: false,
+    });
+    expect(exp.checkins[0]).toMatchObject({ value: 20, note: "twenty pages" });
+    // Nothing real to restore: the keys are simply absent, not nulled.
+    expect("value" in exp.checkins[1]!).toBe(false);
+    expect("note" in exp.checkins[1]!).toBe(false);
+    expect("value" in exp.checkins[2]!).toBe(false);
+    // A well-formed bundle with them still validates, and hostile values are
+    // dropped rather than exported.
+    expect(validateImport(exp).ok).toBe(true);
+    const hostile = buildExport({
+      habits: [habit],
+      checkins: [{ ...checkin("c4", "2025-07-04"), value: -5, note: "   x   " }],
+      pulseOptIn: false,
+    });
+    expect(hostile.checkins[0]!.value).toBeUndefined();
+    expect(hostile.checkins[0]!.note).toBe("x");
+  });
+
+  it("accepts an amount and note on an imported check-in and rejects malformed ones", () => {
+    const good = {
+      ...checkin("c1", "2025-07-01"),
+      value: 20,
+      note: "twenty pages",
+    };
+    expect(validateImport({ version: 1, exportedAt: "2025-07-05T00:00:00.000Z", habits: [habit], checkins: [good], settings: { pulseOptIn: false } }).ok).toBe(true);
+    const base = { version: 1, exportedAt: "2025-07-05T00:00:00.000Z", habits: [habit], settings: { pulseOptIn: false } };
+    expect(validateImport({ ...base, checkins: [{ ...checkin("c2", "2025-07-02"), value: -5 }] }).ok).toBe(false);
+    expect(validateImport({ ...base, checkins: [{ ...checkin("c3", "2025-07-03"), note: "   " }] }).ok).toBe(false);
+    expect(validateImport({ ...base, checkins: [{ ...checkin("c4", "2025-07-04"), note: "x".repeat(501) }] }).ok).toBe(false);
+  });
 
   it("a first-release backup still imports, byte for byte unchanged", () => {
     const parsed = parseImportJSON(GOLDEN_V1);

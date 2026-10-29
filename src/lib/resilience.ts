@@ -66,7 +66,12 @@ export function resilienceProfile(
   // weeks are removed from `inLedger` but counted here first — comparing a
   // filtered array against its own slice would report how much the window
   // truncated, not how much was paused.
+  // Aggregates can come from a cache, import, or another caller rather than
+  // the normal oldest-first query. Sort before taking the rolling window and
+  // deriving runs so the ledger describes calendar order, not arrival order.
   const withinTimeline = weeks
+    .slice()
+    .sort((a, b) => a.weekStart.localeCompare(b.weekStart))
     .filter((week) => week.weekStart < currentWeekStart)
     .filter((week) => !createdWeekStart || week.weekStart >= createdWeekStart);
   const inLedger = withinTimeline.filter(

@@ -255,6 +255,33 @@ describe("resilienceProfile", () => {
     expect(profile.longestGap).toBe(2); // 07-27, 08-03
   });
 
+  it("keeps the rolling ledger chronological when week aggregates arrive out of order", () => {
+    const profile = resilienceProfile(
+      4,
+      [
+        week("2025-07-06", 0),
+        week("2025-07-13", 3),
+        week("2025-07-27", 0),
+        week("2025-08-03", 1),
+        week("2025-08-10", 1),
+        week("2025-08-17", 1),
+        week("2025-08-24", 0),
+        week("2025-08-31", 2),
+        // This row arrives last but belongs in the middle of the eight-week window.
+        week("2025-07-20", 0),
+      ],
+      "2025-09-07",
+    );
+
+    expect(profile).toMatchObject({
+      observedWeeks: 8,
+      longestAliveRun: 3,
+      longestGap: 2,
+      returnableMissWeeks: 3,
+      returnedAfterMissWeeks: 2,
+    });
+  });
+
   it("credits a week for coming back after an empty one", () => {
     const profile = resilienceProfile(
       4,

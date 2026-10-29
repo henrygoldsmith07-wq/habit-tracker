@@ -92,15 +92,23 @@ export function validateImport(raw: unknown): ImportResult {
     if (err) return { ok: false, error: `checkin: ${err}` };
   }
 
-  // Check uniqueness: one checkin per habit per day
-  const seen = new Set<string>();
-  for (const c of o.checkins as DbCheckin[]) {
-    const key = `${c.habit_id}:${c.day}`;
-    if (seen.has(key)) return { ok: false, error: `duplicate checkin for ${key}` };
-    seen.add(key);
-  }
+  const duplicate = findDuplicateCheckin(o.checkins as DbCheckin[]);
+  if (duplicate) return { ok: false, error: `duplicate checkin for ${duplicate}` };
 
   return { ok: true, data: o as unknown as HabitExportV1 };
+}
+
+/** Return the first duplicate habit/day identity in import order, if any. */
+export function findDuplicateCheckin(
+  checkins: readonly Pick<DbCheckin, "habit_id" | "day">[],
+): string | null {
+  const seen = new Set<string>();
+  for (const checkin of checkins) {
+    const key = `${checkin.habit_id}:${checkin.day}`;
+    if (seen.has(key)) return key;
+    seen.add(key);
+  }
+  return null;
 }
 
 export function parseImportJSON(json: string): ImportResult {
@@ -155,13 +163,26 @@ function sanitizeHabit(h: DbHabitExport): DbHabitExport {
 }
 
 function sanitizeCheckin(c: DbCheckin): DbCheckin {
-  return {
+  const clean: DbCheckin = {
     id: String(c.id),
     habit_id: String(c.habit_id),
     day: String(c.day),
     completed: Boolean(c.completed),
     created_at: isISODate(c.created_at) ? c.created_at : new Date().toISOString(),
   };
+  // The optional columns travel too. The CSV export has always carried them,
+  // so the JSON restore format must not be the lossier of the two: a backup
+  // that silently dropped every amount and note would thin the very log it
+  // exists to preserve. A key is written only when there is something real to
+  // restore, so "absent" means "nothing was logged", never "clear this".
+  if (typeof c.value === "number" && Number.isFinite(c.value) && c.value >= 0) {
+    clean.value = c.value;
+  }
+  if (typeof c.note === "string") {
+    const note = c.note.trim().slice(0, 500);
+    if (note) clean.note = note;
+  }
+  return clean;
 }
 
 function validateHabit(h: unknown): string | null {
@@ -216,6 +237,19 @@ function validateCheckin(c: unknown, habits: DbHabitExport[]): string | null {
   if (typeof o.day !== "string" || !isValidISODate(o.day)) return "day YYYY-MM-DD";
   if (typeof o.completed !== "boolean") return "completed boolean";
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
+  // Optional columns must be well-formed when present, under the same rules the
+  // import route and PUT /api/checkins enforce. Absent stays legal: v1 bundles
+  // never carried them, and "no key" means "leave what is stored" on import.
+  if (o.value !== undefined && o.value !== null && (typeof o.value !== "number" || !Number.isFinite(o.value) || o.value < 0)) {
+    return "value non-negative number or null";
+  }
+  if (
+    o.note !== undefined &&
+    o.note !== null &&
+    (typeof o.note !== "string" || o.note.trim().length < 1 || o.note.trim().length > 500)
+  ) {
+    return "note 1-500 characters or null";
+  }
   if (!habits.some((h) => h.id === o.habit_id)) return `habit_id ${o.habit_id} not in habits`;
   return null;
 }
@@ -246,9 +280,14 @@ export function buildCheckinsCsv(
   checkins: readonly DbCheckin[],
 ): string {
   const names = new Map(habits.map((h) => [h.id, h.name]));
+  // Habit position is looked up once per row, not twice per comparison: the
+  // old comparator called findIndex inside the sort, which made the ordering
+  // O(checkins × habits) — the export of a years-long log paid for it every
+  // single time it was taken.
+  const order = new Map(habits.map((h, i) => [h.id, i]));
   const rows = [...checkins].sort((a, b) => {
-    const orderA = habits.findIndex((h) => h.id === a.habit_id);
-    const orderB = habits.findIndex((h) => h.id === b.habit_id);
+    const orderA = order.get(a.habit_id) ?? habits.length;
+    const orderB = order.get(b.habit_id) ?? habits.length;
     if (orderA !== orderB) return orderA - orderB;
     return a.day < b.day ? -1 : a.day > b.day ? 1 : 0;
   });

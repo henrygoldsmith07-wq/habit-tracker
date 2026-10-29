@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bestStreak, completionRate, currentStreak, weekCounts } from "../src/lib/streaks";
 import { buildLocalMirror } from "../src/lib/mirror";
-import { exportableRows } from "../src/lib/exportImport";
+import { buildCheckinsCsv, exportableRows } from "../src/lib/exportImport";
+import { deriveViews } from "../src/lib/derive";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 /**
@@ -78,9 +79,35 @@ describe("large histories (20 habits × ~6 years)", () => {
     const t0 = performance.now();
     const mirror = buildLocalMirror(habitRows, checkinRows, "2025-12-31");
     const clean = exportableRows(habitRows, checkinRows);
+    const csv = buildCheckinsCsv(habitRows, checkinRows);
     const elapsed = performance.now() - t0;
     expect(mirror.habits).toHaveLength(20);
     expect(clean.habits).toHaveLength(20);
+    // ~7k rows, one line each plus the header.
+    expect(csv.split("\n")).toHaveLength(checkinRows.length + 2);
     expect(elapsed).toBeLessThan(1000);
+  });
+
+  it("the full view derivation stays linear in the history it reads", () => {
+    // deriveViews is what every render of the Check-in tab runs. It must read
+    // each habit's completed-day log a bounded number of times: the evidence
+    // walk behind the insights and the reading used to run twice per habit
+    // (and the walk itself re-bucketed the log twice), which multiplied the
+    // whole derivation by four on long histories.
+    const { habitRows, completedByHabit, today } = largeHistory(SIX_YEARS_DAILY.habits, SIX_YEARS_DAILY.days);
+    const checkins = new Map<string, Set<string>>();
+    for (const [id, done] of completedByHabit) checkins.set(id, new Set(done));
+
+    const RUNS = 3;
+    let elapsed = Number.POSITIVE_INFINITY;
+    let checksum = 0;
+    for (let run = 0; run < RUNS; run += 1) {
+      const t0 = performance.now();
+      const views = deriveViews({ habits: habitRows, checkins, targetRows: {}, pauseRows: {}, today, weekStart: 0 });
+      checksum += views.reduce((sum, view) => sum + view.insights.length + view.reading.now.length, 0);
+      elapsed = Math.min(elapsed, performance.now() - t0);
+    }
+    expect(checksum).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(1000); // doubled evidence walks would blow past this
   });
 });

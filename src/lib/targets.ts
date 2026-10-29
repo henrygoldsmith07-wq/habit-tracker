@@ -26,10 +26,10 @@ export interface TargetVersion {
 export type TargetSchedule = readonly TargetVersion[];
 
 /** The target used when nothing else is known. Matches the schema's floor. */
-export const MIN_TARGET = 1;
-export const MAX_TARGET = 7;
+const MIN_TARGET = 1;
+const MAX_TARGET = 7;
 
-export function clampTarget(value: number): number {
+function clampTarget(value: number): number {
   if (!Number.isFinite(value)) return MIN_TARGET;
   return Math.min(MAX_TARGET, Math.max(MIN_TARGET, Math.round(value)));
 }
