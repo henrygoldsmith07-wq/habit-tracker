@@ -59,7 +59,6 @@ const MIN_CHECKINS_FOR_DAY = 8;
 const DOMINANCE_RATIO = 1.5;
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const ORDINALS = ["first", "second", "third", "fourth"];
 
 function median(values: readonly number[]): number {
   if (values.length === 0) return 0;
@@ -405,5 +404,3 @@ export function readHabit(
 
   return { now, pattern, learn, tooEarly: false };
 }
-
-export { DAY_NAMES, ORDINALS };

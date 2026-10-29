@@ -193,7 +193,7 @@ export function safeGetJSON<T>(key: string, fallback: T, storage: Storage | null
   }
 }
 
-export function safeSetJSON(key: string, value: unknown, storage: Storage | null = safeStorage()): boolean {
+function safeSetJSON(key: string, value: unknown, storage: Storage | null = safeStorage()): boolean {
   if (!storage) return false;
   try {
     storage.setItem(key, JSON.stringify(value));
