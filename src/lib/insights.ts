@@ -131,7 +131,10 @@ export function habitInsights(input: InsightInput): Insight[] {
   }
 
   // --- when in the week --------------------------------------------------
-  const timing = weekTiming(input);
+  // `observedWeeks` already ran for this call (it buckets every completed
+  // day), so the timing hint reuses that result rather than re-walking the
+  // whole log — on a years-long history that walk is the expensive part.
+  const timing = weekTiming(input, weeks);
   if (timing) insights.push(timing);
 
   // --- which day ---------------------------------------------------------
@@ -213,10 +216,12 @@ function round(value: number): number {
  * that had any. Only claimed when the pattern is consistent and there is real
  * data behind it.
  */
-function weekTiming(input: InsightInput): Insight | null {
+function weekTiming(input: InsightInput, weeks: readonly { weekStart: string; count: number }[]): Insight | null {
   if (input.completedDays.length < MIN_CHECKINS_FOR_DAY) return null;
   const shares: number[][] = [];
-  for (const ws of observedWeeks(input)) {
+  // The caller passes the weeks it already derived; recomputing them here
+  // would bucket the whole completed-day log a second time for nothing.
+  for (const ws of weeks) {
     let inWeek = 0;
     const byDay: number[] = [];
     for (let offset = 0; offset < 7; offset += 1) {
@@ -364,9 +369,22 @@ export interface HabitReading {
   tooEarly: boolean;
 }
 
-export function readHabit(input: InsightInput, currentCount: number, currentTarget: number): HabitReading {
+/**
+ * The three-tier reading used by the habit detail view. Kept here so the
+ * interpretation and the numbers behind it cannot drift apart.
+ *
+ * `insights` is optional so a caller that just derived them can pass its own
+ * result: derive.ts reads both the insights and this reading for every habit,
+ * and without the hand-off the whole evidence walk runs twice per habit.
+ */
+export function readHabit(
+  input: InsightInput,
+  currentCount: number,
+  currentTarget: number,
+  insights?: Insight[],
+): HabitReading {
   const weeks = observedWeeks(input);
-  const insights = habitInsights(input);
+  const derived = insights ?? habitInsights(input);
 
   const now =
     currentCount >= currentTarget
@@ -382,8 +400,8 @@ export function readHabit(input: InsightInput, currentCount: number, currentTarg
     };
   }
 
-  const pattern = insights.find((i) => i.kind === "pattern" || i.kind === "rhythm")?.text ?? "A steady pattern of weekly check-ins.";
-  const learn = insights.find((i) => i.kind === "recovery" || i.kind === "sustainability")?.text ?? "";
+  const pattern = derived.find((i) => i.kind === "pattern" || i.kind === "rhythm")?.text ?? "A steady pattern of weekly check-ins.";
+  const learn = derived.find((i) => i.kind === "recovery" || i.kind === "sustainability")?.text ?? "";
 
   return { now, pattern, learn, tooEarly: false };
 }

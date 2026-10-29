@@ -160,6 +160,10 @@ export function deriveViews(input: DeriveInput): HabitView[] {
     // reads this, and nothing else, so it can never speak for a habit that
     // did not name today in the first place.
     const plannedToday = isPlannedToday(rhythm, today, createdDay);
+    // The evidence walk is the expensive part of the derivation (it buckets
+    // every completed day), so it runs once per habit and both the insight
+    // list and the three-tier reading below read the same result.
+    const derivedInsights = habitInsights(context);
 
     return {
       id: habit.id,
@@ -194,8 +198,8 @@ export function deriveViews(input: DeriveInput): HabitView[] {
       resilience: resilienceProfile(targetSchedule, resilienceWeeks, today, habit.created_at, pauses, weekStart),
       // Deterministic, evidence-backed observations. No AI, no inference of
       // why — only what the stored check-ins actually show.
-      insights: habitInsights(context),
-      reading: readHabit(context, weekCount, targetPerWeek),
+      insights: derivedInsights,
+      reading: readHabit(context, weekCount, targetPerWeek, derivedInsights),
     };
   });
 }
