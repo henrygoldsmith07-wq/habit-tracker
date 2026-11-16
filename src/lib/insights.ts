@@ -240,12 +240,16 @@ function weekTiming(input: InsightInput): Insight | null {
   // Only call a rhythm when one part of the week is clearly dominant.
   if (meanShare[peak]! / mean < DOMINANCE_RATIO) return null;
 
+  // `peak` is an offset from the configured week start, while DAY_NAMES is
+  // indexed from Sunday. Only a Sunday-start account can use the offset as a
+  // weekday; a Monday-start habit peaking two days in is Wednesday, not Tuesday.
+  const peakWeekday = (peak + (input.weekStart ?? 0)) % 7;
   const position = peak <= 1 ? "early" : peak >= 4 ? "late" : "mid-week";
   return {
     id: "week-timing",
     kind: "rhythm",
-    text: `You usually keep this habit ${position} in the week — most often on ${DAY_NAMES[peak]}.`,
-    evidence: `${Math.round(meanShare[peak]! * 100)}% of your check-ins land on ${DAY_NAMES[peak]}`,
+    text: `You usually keep this habit ${position} in the week — most often on ${DAY_NAMES[peakWeekday]}.`,
+    evidence: `${Math.round(meanShare[peak]! * 100)}% of your check-ins land on ${DAY_NAMES[peakWeekday]}`,
   };
 }
 

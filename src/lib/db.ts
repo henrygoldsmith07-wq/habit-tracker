@@ -639,6 +639,8 @@ export async function upsertImportedHabit(
     targets?: TargetVersion[];
     /** Intentional inactivity carried by an export. */
     pauses?: PauseInterval[];
+    /** Rhythm carried by an export; absent in v1 bundles. */
+    schedule?: HabitSchedule;
   },
   client?: Queryable,
 ): Promise<{ id: string }> {
@@ -661,6 +663,9 @@ export async function upsertImportedHabit(
         sort_order: row.sort_order,
         archived: row.archived,
         why: row.why,
+        // A restore must bring the rhythm back on an existing habit too, not
+        // just on an insert — otherwise re-importing a backup flattens it.
+        schedule: row.schedule,
       },
       // The incoming target is the habit's *current* value, so it is recorded
       // from its creation day — a restore must never make the person's own

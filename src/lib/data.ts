@@ -17,6 +17,7 @@ import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
 import type { TargetVersion } from "./targets";
 import { normaliseSchedule, type HabitSchedule } from "./schedule";
+import { scheduleFromRow } from "./scheduleRow";
 import { scheduleToRow } from "./scheduleRow";
 import {
   buildLocalMirror,
@@ -752,6 +753,10 @@ export function useHabitData() {
       ...h,
       targets: targetRows[h.id] ?? [],
       pauses: pauseRows[h.id] ?? [],
+      // Rows arrive with flat schedule_* columns, not a `schedule` object.
+      // Translate them here: without this the export wrote the flexible
+      // default and a restore silently dropped every rhythm.
+      schedule: scheduleFromRow(h),
     }));
     // userId is omitted: the bundle stays portable across accounts/devices.
     return buildExport({

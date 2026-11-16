@@ -47,6 +47,18 @@ describe("insight layer", () => {
     expect(typical!.text).toContain("typical week");
   });
 
+  it("names the right weekday when the week starts on Monday", () => {
+    // Every check-in lands two days into a Monday-start week: Wednesday.
+    // Naming the offset directly would call it Tuesday (DAY_NAMES[2]).
+    const days: string[] = [];
+    for (let back = 1; back <= 5; back += 1) days.push(...weekDays(addDays("2025-09-01", -back * 7), [2, 2]));
+    const insights = habitInsights({ completedDays: days, todayISO: "2025-09-10", schedule: SCHEDULE, weekStart: 1 });
+    const timing = insights.find((i) => i.id === "week-timing");
+    expect(timing).toBeDefined();
+    expect(timing!.text).toContain("Wednesday");
+    expect(timing!.text).not.toContain("Tuesday");
+  });
+
   it("names the weekday someone keeps it most often, only on a clear lead", () => {
     // Every check-in lands on a Saturday, 10 times over.
     const days: string[] = [];

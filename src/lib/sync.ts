@@ -195,6 +195,11 @@ export async function runSyncQueue(
   const idMap = new Map<string, string>();
 
   for (const original of readQueue(store)) {
+    // An earlier iteration may have dropped this item along with a poisoned
+    // insert. The loop is walking the initial snapshot, so skip anything no
+    // longer in storage instead of applying a removed write (and reporting a
+    // phantom early stop).
+    if (!readQueue(store).some((q) => q.id === original.id)) continue;
     const item = remapItem(original, idMap);
     // A remapped item must be reflected in storage, or the next run would
     // replay the un-remapped payload against a placeholder id.

@@ -408,6 +408,36 @@ describe("offline-created habits: placeholder ids are remapped on replay", () =>
     expect(readQueue(storage)).toEqual([]);
   });
 
+  it("does not apply writes dropped alongside a poisoned insert", async () => {
+    // The replay loop walks the queue it read at the start. When a poisoned
+    // insert takes its orphans with it, those ids are gone from storage but
+    // still in that snapshot — applying them would make doomed calls and
+    // report a phantom early stop.
+    const storage = fakeStorage();
+    const { adapter } = fakeServer();
+    enqueue(insertFor("temp-g"), storage);
+    enqueue({ kind: "upsert_checkin", payload: { habit_id: "temp-g", day: "2025-07-01", completed: true } }, storage);
+
+    let checkinCalls = 0;
+    let lastRun = await runSyncQueue(adapter, storage);
+    const failing: SyncAdapter = {
+      ...adapter,
+      insertHabit: async () => ({ message: "nope" }),
+      upsertCheckin: async (p) => {
+        checkinCalls += 1;
+        return adapter.upsertCheckin(p);
+      },
+    };
+    for (let i = 0; i < MAX_WRITE_ATTEMPTS + 2; i += 1) {
+      if (readQueue(storage).length === 0) break;
+      lastRun = await runSyncQueue(failing, storage);
+    }
+
+    expect(checkinCalls).toBe(0);
+    expect(lastRun.stoppedEarly).toBe(false);
+    expect(readQueue(storage)).toEqual([]);
+  });
+
   it("tolerates inserts queued before remapping existed (no temp_id)", async () => {
     const storage = fakeStorage();
     const { adapter } = fakeServer();

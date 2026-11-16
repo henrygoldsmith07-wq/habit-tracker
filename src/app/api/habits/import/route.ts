@@ -3,6 +3,7 @@ import { listHabits, upsertCheckin, upsertImportedHabit, withTransaction } from 
 import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate } from "@/lib/date";
+import { normaliseSchedule, type HabitSchedule } from "@/lib/schedule";
 import { HABIT_ID, HEX_COLOUR, readJsonBody } from "@/lib/validation";
 
 /**
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
     created_at: string;
     targets: Array<{ effectiveFrom: string; targetPerWeek: number }>;
     pauses: Array<{ startDay: string; endDay: string | null }>;
+    schedule: HabitSchedule;
   }> = [];
   for (const raw of rawHabits) {
     const h = raw as Record<string, unknown>;
@@ -100,6 +102,9 @@ export async function POST(req: NextRequest) {
       created_at: h.created_at as string,
       targets,
       pauses,
+      // A bundle from before rhythms existed has no key; normaliseSchedule
+      // turns that into the flexible weekly habit it always was.
+      schedule: normaliseSchedule(h.schedule),
     });
   }
 

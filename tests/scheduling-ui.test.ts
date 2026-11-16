@@ -82,6 +82,18 @@ describe("every write path carries the rhythm", () => {
     // "replace the rhythm with the flexible default".
     expect(data).toContain("p.schedule !== undefined");
   });
+
+  it("carries the rhythm through a backup and restore", () => {
+    // Rows arrive from /api/data with flat schedule_* columns, so the export
+    // must translate them into the `schedule` key the sanitiser reads. The
+    // import route must then pass that key to the upsert, including the path
+    // that merges into a habit the importer already owns.
+    expect(data).toContain("schedule: scheduleFromRow(h)");
+    const importRoute = read("src/app/api/habits/import/route.ts");
+    expect(importRoute).toContain("schedule: normaliseSchedule(h.schedule)");
+    const db = read("src/lib/db.ts");
+    expect(db).toContain("schedule: row.schedule");
+  });
 });
 
 /**
