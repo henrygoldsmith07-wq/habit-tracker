@@ -294,7 +294,17 @@ export function buildCheckinsCsv(
   return lines.join("\n") + "\n";
 }
 
-/** RFC 4180 quoting: quote when the cell contains a comma, quote, or newline. */
+/**
+ * RFC 4180 quoting plus spreadsheet-formula neutralisation.
+ *
+ * The CSV exists to be opened in a spreadsheet. Habit names and check-in notes
+ * are the person's own free text, but a cell beginning with one of these
+ * characters is read as a formula by Excel, LibreOffice and Sheets — so a note
+ * like `=HYPERLINK(...)` would be evaluated when the file is opened. An
+ * apostrophe keeps it literal. CSV cannot be re-imported, so no restore path
+ * depends on the exact text here.
+ */
 function csvCell(value: string): string {
-  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const literal = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\n\r]/.test(literal) ? `"${literal.replace(/"/g, '""')}"` : literal;
 }

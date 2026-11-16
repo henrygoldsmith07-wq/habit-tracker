@@ -230,4 +230,34 @@ describe("CSV check-in export (analysis format)", () => {
     const csv = buildCheckinsCsv(habits, [{ ...checkin("c9", "2025-07-03"), habit_id: "gone" }]);
     expect(csv).toBe("habit_name,day,completed,value,note\n,2025-07-03,true,,\n");
   });
+
+  it("neutralises spreadsheet formulas in names and notes", () => {
+    // The CSV is opened in spreadsheets, which evaluate cells starting with
+    // these characters. A habit name or note is text, never a formula.
+    const csv = buildCheckinsCsv(
+      [{ id: "h1", name: "=1+1" }],
+      [{ ...checkin("c1", "2025-07-01"), note: "@SUM(1,2)" }],
+    );
+    expect(csv).toContain("'=1+1");
+    expect(csv).toContain("'@SUM(1,2)");
+
+    const plus = buildCheckinsCsv(
+      [{ id: "h1", name: "+cmd|calc" }],
+      [checkin("c2", "2025-07-02")],
+    );
+    expect(plus).toContain("'+cmd|calc");
+    const minus = buildCheckinsCsv(
+      [{ id: "h1", name: "-2+3" }],
+      [checkin("c3", "2025-07-03")],
+    );
+    expect(minus).toContain("'-2+3");
+  });
+
+  it("does not alter ordinary text or the numeric value column", () => {
+    const csv = buildCheckinsCsv(
+      [{ id: "h1", name: "Read" }],
+      [{ ...checkin("c1", "2025-07-01"), value: 20, note: "pages 20" }],
+    );
+    expect(csv).toBe("habit_name,day,completed,value,note\nRead,2025-07-01,true,20,pages 20\n");
+  });
 });
