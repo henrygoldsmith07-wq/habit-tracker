@@ -97,7 +97,11 @@ export function Home() {
         <div className="mb-4 flex flex-col gap-2">
           <AccountBar />
           {data.isOffline ? (
-            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">Offline — changes queued ({data.queueSize} pending). Will sync on reconnect without duplicates.</p>
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+              Offline — {data.queueSize > 0
+                ? `changes queued (${data.queueSize} pending). Will sync on reconnect without duplicates.`
+                : "changes you make now will be queued and synced on reconnect."}
+            </p>
           ) : data.queueSize > 0 ? (
             <p role="status" className="rounded-lg border border-line bg-surface p-2 text-xs text-ink3">
               {data.queueSize} queued change{data.queueSize === 1 ? "" : "s"} — <button type="button" onClick={() => void data.flushQueue()} className="underline">retry now</button>

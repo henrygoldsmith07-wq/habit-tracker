@@ -447,6 +447,11 @@ export function useHabitData() {
           if (retryable) {
             enqueue({ kind: completed ? "upsert_checkin" : "delete_checkin", payload });
             setQueueSize(readQueue().length);
+            // The edit now lives in the queue, so other tabs must hear about
+            // it and this tab must say so — otherwise a lost response looks
+            // like a failed action the person would reasonably retry.
+            markChanged();
+            setNotice("Change queued — it will sync when the connection recovers.");
           }
           setError(res.message);
           await refresh();
