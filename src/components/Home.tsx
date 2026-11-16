@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { CategorySettings } from "@/components/CategorySettings";
 import { WeekStartSettings } from "@/components/WeekStartSettings";
@@ -33,6 +33,14 @@ export function Home() {
   const data = useHabitData();
   const auth = useAuth();
   const [tab, setTab] = useState<Tab>("today");
+
+  // Several tab switches are triggered by a button that then unmounts. Without
+  // moving focus, a keyboard or screen-reader user lands back on <body> and has
+  // to tab from the top. The main region is always there to receive it.
+  const switchTab = useCallback((next: Tab) => {
+    setTab(next);
+    requestAnimationFrame(() => document.getElementById("main-content")?.focus());
+  }, []);
 
   // The review of the just-closed week, and whether this account has already
   // seen it. Computed from the views unconditionally (it is a pure, cheap
@@ -79,7 +87,7 @@ export function Home() {
                   <li key={entry.id}>
                     <button
                       type="button"
-                      onClick={() => setTab(entry.id)}
+                      onClick={() => switchTab(entry.id)}
                       aria-current={tab === entry.id ? "page" : undefined}
                       className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === entry.id ? "bg-surface text-ink" : "text-ink3 hover:text-ink"}`}
                     >
@@ -113,7 +121,7 @@ export function Home() {
         {data.notice ? <p role="status" className="rounded-lg border border-line bg-surface p-3 text-sm text-ink2">{data.notice}</p> : null}
         {/* First run only, and only once there is data to explain. */}
         {!data.loading && data.habits.length === 0 ? (
-          <Onboarding onDismiss={() => setTab("manage")} />
+          <Onboarding onDismiss={() => switchTab("manage")} />
         ) : null}
         {!data.loading ? (
           <>
@@ -130,7 +138,7 @@ export function Home() {
                   <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} />
                 ) : null}
                 {review && !reviewSeen.seen ? (
-                  <WeekReview review={review} onDismiss={reviewSeen.dismiss} onSeeHistory={() => setTab("history")} />
+                  <WeekReview review={review} onDismiss={reviewSeen.dismiss} onSeeHistory={() => switchTab("history")} />
                 ) : null}
                 <WeeklyFocusGate views={active} today={data.today} weekStart={data.weekStart} />
               </>
@@ -142,7 +150,7 @@ export function Home() {
               <div className="space-y-6">
                 <button
                   type="button"
-                  onClick={() => setTab("today")}
+                  onClick={() => switchTab("today")}
                   className="text-sm text-ink3 underline hover:text-ink"
                 >
                   ← Back to check-in
@@ -170,7 +178,7 @@ export function Home() {
               <div className="mt-8 border-t border-line pt-4 text-center">
                 <button
                   type="button"
-                  onClick={() => setTab("manage")}
+                  onClick={() => switchTab("manage")}
                   className="text-sm text-ink3 underline hover:text-ink"
                 >
                   Manage habits &amp; settings
@@ -183,3 +191,4 @@ export function Home() {
     </div>
   );
 }
+

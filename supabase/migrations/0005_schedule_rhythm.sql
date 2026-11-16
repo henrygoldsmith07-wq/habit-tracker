@@ -93,6 +93,16 @@ begin
 end
 $$;
 
+-- The constraints were added NOT VALID so adding them could not fail on a live
+-- table. Every existing row already satisfies them (see the note below), so
+-- validate them now: an unvalidated CHECK is still enforced on new writes but
+-- stays marked untrusted in pg_constraint forever.
+alter table habits validate constraint habits_schedule_kind_check;
+alter table habits validate constraint habits_interval_days_check;
+alter table habits validate constraint habits_duration_minutes_check;
+alter table habits validate constraint habits_target_quantity_check;
+alter table habits validate constraint habits_schedule_days_check;
+
 -- Backfill is unnecessary and deliberately so: every existing row already has
 -- `schedule_kind = 'weekly'` and an empty day list from the column defaults,
 -- which is exactly what a pre-migration habit meant. There is no version of a

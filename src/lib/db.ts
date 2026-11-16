@@ -184,6 +184,21 @@ const SCHEMA = `
   alter table habits add column if not exists target_quantity integer;
   alter table habits add column if not exists unit_label text;
   alter table habits add column if not exists preferred_time text;
+  -- Mirror migration 0005: the local PGlite database must reject the same
+  -- hand-edited rows the deployed one does, not rely only on the normaliser.
+  alter table habits add constraint habits_schedule_kind_check
+    check (schedule_kind in ('weekly', 'specific_days', 'interval'));
+  alter table habits add constraint habits_interval_days_check
+    check (interval_days is null or interval_days between 1 and 14);
+  alter table habits add constraint habits_duration_minutes_check
+    check (duration_minutes is null or duration_minutes between 1 and 1440);
+  alter table habits add constraint habits_target_quantity_check
+    check (target_quantity is null or target_quantity between 1 and 10000);
+  alter table habits add constraint habits_schedule_days_check
+    check (
+      schedule_kind <> 'specific_days'
+      or coalesce(array_length(schedule_days, 1), 0) between 1 and 7
+    );
 `;
 
 interface Driver extends Queryable {

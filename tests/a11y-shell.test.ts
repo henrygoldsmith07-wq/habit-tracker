@@ -25,6 +25,13 @@ describe("keyboard and screen-reader shell", () => {
     expect(landing).toContain('id="main-content" tabIndex={-1}');
   });
 
+  it("moves focus to main on every tab switch", () => {
+    // The button that switches a tab often unmounts with the old view, which
+    // otherwise drops focus to <body>.
+    expect(home).toContain('document.getElementById("main-content")?.focus()');
+    expect(home).not.toMatch(/setTab\((?:entry\.id|"today"|"history"|"manage")\)/);
+  });
+
   it("keeps the import file input in the tab order", () => {
     expect(importPanel).toContain('className="sr-only"');
     expect(importPanel).not.toContain('type="file" accept="application/json" onChange={doImport} className="hidden"');
