@@ -93,7 +93,7 @@ export function Home() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-6 py-8">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-2xl flex-1 px-6 py-8">
         <div className="mb-4 flex flex-col gap-2">
           <AccountBar />
           {data.isOffline ? (
@@ -124,7 +124,11 @@ export function Home() {
                     everything retrospective or planning, so the check-off is
                     never pushed viewports down on a phone. */}
                 {active.length > 0 && !resilienceAwake ? <EarlyWeeks /> : null}
-                <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} />
+                {/* Onboarding is the empty state on a brand-new account; show
+                    the list only once there is something to explain it with. */}
+                {data.habits.length > 0 ? (
+                  <TodayList views={active} today={data.today} weekStart={data.weekStart} toggle={data.toggle} checkinRows={data.checkinRows} />
+                ) : null}
                 {review && !reviewSeen.seen ? (
                   <WeekReview review={review} onDismiss={reviewSeen.dismiss} onSeeHistory={() => setTab("history")} />
                 ) : null}

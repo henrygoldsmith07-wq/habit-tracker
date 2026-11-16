@@ -74,7 +74,7 @@ export function HabitDetail({
       {open ? (
         <div id={panelId} className="mt-3 space-y-4 rounded-lg border border-line bg-bg p-4">
           {/* The arc first: the honest long-term shape, before any single number. */}
-          <section aria-labelledby={`${panelId}-arc`}>
+          <section aria-label="Daily check-in arc">
             <HabitTimeline view={view} today={today} weekStart={weekStart} />
           </section>
 
@@ -117,7 +117,7 @@ export function HabitDetail({
                       type="button"
                       aria-pressed={selected}
                       aria-label={`Log detail for ${name} ${candidate}${candidate === today ? " (today)" : ""}`}
-                      title={`${name}${candidate === today ? " â€” today" : ""}${hasMeta ? " â€” has a note" : ""}`}
+                      title={`${name}${candidate === today ? " — today" : ""}${hasMeta ? " — has a note" : ""}`}
                       onClick={() => setSelectedDay(candidate)}
                       className={`h-7 rounded-md border px-1.5 text-[0.65rem] font-medium transition-colors ${
                         selected

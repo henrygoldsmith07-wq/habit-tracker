@@ -131,7 +131,7 @@ export function Landing({ onAuthenticated }: LandingProps) {
         <ThemeToggle />
       </div>
 
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10">
+      <main id="main-content" tabIndex={-1} className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10">
         <div className="flex flex-col items-center gap-4 text-center">
           <Logo size={56} />
           <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">

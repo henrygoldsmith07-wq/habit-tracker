@@ -6,7 +6,7 @@ import { useState } from "react";
 export function AccountBar() {
   const { user, loading, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
 
   if (loading) return <p className="text-xs text-ink3">Checking session…</p>;
   if (!user) return null;
@@ -14,15 +14,18 @@ export function AccountBar() {
   const handleDelete = async () => {
     if (!confirm("Delete your account and all habits/check-ins? This cannot be undone. Export first if you need a backup.")) return;
     setBusy(true);
-    setMsg(null);
+    setStatus(null);
     const { error, habitsDeleted, warning } = await deleteAccount();
     setBusy(false);
     if (error) {
-      setMsg(error.message);
+      setStatus({ text: error.message, ok: false });
       return;
     }
     // Let the verified result register before handing back a fresh app.
-    setMsg(`Deleted ${habitsDeleted ?? 0} habit${habitsDeleted === 1 ? "" : "s"} and all check-ins.${warning ? ` ${warning}` : ""}`);
+    setStatus({
+      ok: true,
+      text: `Deleted ${habitsDeleted ?? 0} habit${habitsDeleted === 1 ? "" : "s"} and all check-ins.${warning ? ` ${warning}` : ""}`,
+    });
     setTimeout(() => window.location.reload(), 1500);
   };
 
@@ -41,7 +44,11 @@ export function AccountBar() {
       <button type="button" onClick={() => void handleDelete()} disabled={busy} className="rounded-lg border border-danger bg-dangersoft px-2 py-1 text-danger hover:opacity-80 disabled:opacity-50">
         {busy ? "Deleting…" : "Delete account"}
       </button>
-      {msg ? <span className="text-danger">{msg}</span> : null}
+      {status ? (
+        <span role={status.ok ? "status" : "alert"} className={status.ok ? "text-ink2" : "text-danger"}>
+          {status.text}
+        </span>
+      ) : null}
     </div>
   );
 }

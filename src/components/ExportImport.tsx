@@ -93,9 +93,11 @@ export function ExportImport({ exportData, importData }: Props) {
         <button type="button" onClick={doExportCsv} className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm font-medium hover:bg-line">
           Export CSV
         </button>
-        <label className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm font-medium cursor-pointer hover:bg-line">
+        <label className="rounded-lg border border-line bg-bg px-3 py-1.5 text-sm font-medium cursor-pointer hover:bg-line focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus">
           Import JSON
-          <input ref={fileRef} type="file" accept="application/json" onChange={doImport} className="hidden" />
+          {/* sr-only, not hidden: a display:none file input is not focusable,
+              which made import impossible for keyboard-only users. */}
+          <input ref={fileRef} type="file" accept="application/json" onChange={doImport} className="sr-only" />
         </label>
       </div>
       {status ? <p role="status" className="mt-2 text-xs text-ink2">{status}</p> : null}

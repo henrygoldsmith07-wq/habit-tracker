@@ -131,6 +131,9 @@
   --color-ink: var(--ink);
   --color-ink2: var(--ink-2);
   --color-ink3: var(--ink-3);
+  /* Several controls use focus-visible:outline-focus; without this token
+     Tailwind emitted nothing for them and they relied on the global rule. */
+  --color-focus: var(--ink);
   --color-accent: var(--accent);
   --color-onaccent: var(--on-accent);
   --color-success: var(--success);

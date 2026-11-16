@@ -16,7 +16,7 @@ export default function Error({
   void error;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-bg px-6 py-16 text-ink">
-      <main className="flex w-full max-w-md flex-col items-center gap-3 text-center">
+      <main id="main-content" tabIndex={-1} className="flex w-full max-w-md flex-col items-center gap-3 text-center">
         <h1 className="text-xl font-semibold">Something went wrong</h1>
         <p className="text-sm text-ink2">
           Your check-ins are safe in the database — this was a display problem.

@@ -66,6 +66,9 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
+        {/* First tab stop: lets keyboard users bypass the header and go
+            straight to the page's main content. Styled in le-studio.css. */}
+        <a href="#main-content" className="skip-link">Skip to content</a>
         {/* Applies a saved/OS theme before paint. A no-flash bootstrap has to run
             with no module graph and no hydration, so it is a raw inline script
             rather than an effect — see src/lib/themeScript.ts. */}
