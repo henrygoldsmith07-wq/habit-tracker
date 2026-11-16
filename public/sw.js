@@ -15,6 +15,11 @@
  */
 
 const VERSION = "habit-shell-v1";
+// Other first-party apps are served from this same origin and may keep their
+// own Cache Storage entries. Only this app's old caches may be removed: a
+// blanket delete of every unknown key would silently break a neighbour's
+// offline shell the next time this worker activates.
+const CACHE_PREFIX = "habit-";
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = "/offline.html";
@@ -40,9 +45,10 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            // Drop caches from any earlier version, so a deploy does not serve
-            // a stale bundle against a new document.
-            .filter((key) => !key.startsWith(VERSION))
+            // Drop this app's caches from earlier versions, so a deploy does
+            // not serve a stale bundle against a new document. Foreign caches
+            // are left alone: sharing an origin does not grant ownership.
+            .filter((key) => key.startsWith(CACHE_PREFIX) && !key.startsWith(VERSION))
             .map((key) => caches.delete(key)),
         ),
       )

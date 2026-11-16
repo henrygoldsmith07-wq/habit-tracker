@@ -36,9 +36,13 @@ describe("offline shell", () => {
     expect(source).toContain('if (request.method !== "GET") return;');
   });
 
-  it("drops stale caches on activation so a deploy is never served stale", () => {
+  it("drops only this app's stale caches on activation", () => {
     expect(source).toContain("caches.delete(key)");
-    expect(source).toContain("!key.startsWith(VERSION)");
+    // Other apps share this origin. A blanket delete would remove their
+    // offline caches when this worker activates, so the filter must be scoped
+    // to Habit's own namespace as well as excluding the current version.
+    expect(source).toMatch(/key\.startsWith\(CACHE_PREFIX\) && !key\.startsWith\(VERSION\)/);
+    expect(source).toContain('const CACHE_PREFIX = "habit-"');
   });
 
   it("leaves an already-open tab alone rather than swapping its responses mid-session", () => {
