@@ -3,6 +3,7 @@
 import { daysBetween } from "./date";
 import type { HabitSchedule } from "./schedule";
 import { hasPlannedDays } from "./schedule";
+import { notifyStoredFlag } from "./storedFlag";
 
 /**
  * A quiet, opt-in reminder for a habit that named its days.
@@ -21,6 +22,11 @@ import { hasPlannedDays } from "./schedule";
  */
 
 export const HABIT_REMINDER_KEY = "habit-tracker-reminder";
+
+/** The per-habit storage key, shared by the writer and both reactive readers. */
+export function habitReminderKey(habitId: string): string {
+  return `${HABIT_REMINDER_KEY}:${habitId}`;
+}
 
 /**
  * The hour a reminder may first appear.
@@ -53,7 +59,7 @@ export function readHabitReminder(
   explicit?: Pick<Storage, "getItem"> | null,
 ): boolean {
   try {
-    return reminderStorage(explicit)?.getItem(`${HABIT_REMINDER_KEY}:${habitId}`) === "1";
+    return reminderStorage(explicit)?.getItem(habitReminderKey(habitId)) === "1";
   } catch {
     return false;
   }
@@ -64,8 +70,13 @@ export function writeHabitReminder(habitId: string, enabled: boolean): void {
   try {
     const store = globalThis.localStorage;
     if (!store) return;
-    if (enabled) store.setItem(`${HABIT_REMINDER_KEY}:${habitId}`, "1");
-    else store.removeItem(`${HABIT_REMINDER_KEY}:${habitId}`);
+    const key = habitReminderKey(habitId);
+    if (enabled) store.setItem(key, "1");
+    else store.removeItem(key);
+    // The detail panel, the Today line and other tabs all read this flag.
+    // Without the notification they kept showing the old value until reload —
+    // exactly the stale-toggle bug useStoredFlag exists to prevent.
+    notifyStoredFlag(key);
   } catch {
     // Blocked storage — the reminder simply stays off.
   }

@@ -7,7 +7,8 @@ import { HabitTimeline } from "./HabitTimeline";
 import { CheckinNoteEditor } from "./CheckinNoteEditor";
 import { amountTrendSentence, formatAmount } from "@/lib/amounts";
 import { addDays, loggableDaysOfWeek, monthDayLabel, weekdayOf, WEEKDAY_NAMES, type WeekStart } from "@/lib/date";
-import { readHabitReminder, reminderOfferable, writeHabitReminder } from "@/lib/reminder";
+import { habitReminderKey, readHabitReminder, reminderOfferable, writeHabitReminder } from "@/lib/reminder";
+import { useStoredFlag } from "@/lib/storedFlag";
 import { describeRhythm } from "@/lib/schedule";
 
 /**
@@ -44,7 +45,7 @@ export function HabitDetail({
 }) {
   const [open, setOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState(today);
-  const [reminderOn, setReminderOn] = useState<boolean>(() => readHabitReminder(view.id));
+  const reminderOn = useStoredFlag(habitReminderKey(view.id), () => readHabitReminder(view.id));
   const panelId = useId();
   const { reading, resilience, adaptive } = view;
 
@@ -154,10 +155,7 @@ export function HabitDetail({
                 <input
                   type="checkbox"
                   checked={reminderOn}
-                  onChange={(event) => {
-                    setReminderOn(event.target.checked);
-                    writeHabitReminder(view.id, event.target.checked);
-                  }}
+                  onChange={(event) => writeHabitReminder(view.id, event.target.checked)}
                   className="h-4 w-4 rounded border-line text-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 />
                 Show a quiet line on planned days

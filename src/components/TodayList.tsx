@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import type { CheckinMeta, HabitView } from "@/lib/data";
 import type { DbCheckin } from "@/lib/types";
 import { DayStrip } from "./DayStrip";
@@ -8,7 +7,8 @@ import { AdaptiveSummary } from "./AdaptiveSummary";
 import { EveningNudgeLine } from "./EveningNudge";
 import { HabitDetail } from "./HabitDetail";
 import { nextStep } from "@/lib/nextstep";
-import { readHabitReminder, reminderLine, shouldShowReminder } from "@/lib/reminder";
+import { habitReminderKey, readHabitReminder, reminderLine, shouldShowReminder } from "@/lib/reminder";
+import { useStoredFlag } from "@/lib/storedFlag";
 import { ResilienceSummary } from "./ResilienceSummary";
 import type { WeekStart } from "@/lib/date";
 
@@ -144,7 +144,7 @@ export function TodayList({ views, today, weekStart, toggle, checkinRows, hour }
  * property of the habit, not a global setting to keep in sync.
  */
 function ReminderLine({ view, hour }: { view: HabitView; hour: number }) {
-  const [enabled] = useState<boolean>(() => readHabitReminder(view.id));
+  const enabled = useStoredFlag(habitReminderKey(view.id), () => readHabitReminder(view.id));
   if (!shouldShowReminder(enabled, view.plannedToday, view.doneToday, hour)) return null;
   return (
     <p role="status" className="mt-0.5 text-sm text-ink2">

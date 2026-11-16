@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  habitReminderKey,
   isPlannedToday,
   readHabitReminder,
   reminderLine,
@@ -126,6 +127,29 @@ describe("the toggle's storage", () => {
     expect(readHabitReminder("h1", null)).toBe(false);
     // And an explicit empty storage is authoritative, not a fallback.
     expect(readHabitReminder("h1", { getItem: () => "1" })).toBe(true);
+  });
+
+  it("notifies same-tab readers, so flipping the toggle is not stale", async () => {
+    // The detail panel and the Today line both read this flag through
+    // useStoredFlag. A write that forgets to notify leaves them showing the
+    // old value until a reload — which looks exactly like a broken toggle.
+    const notify = vi.fn();
+    vi.doMock("../src/lib/storedFlag", () => ({ notifyStoredFlag: notify }));
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+
+    const { writeHabitReminder } = await import("../src/lib/reminder");
+    writeHabitReminder("h1", true);
+    writeHabitReminder("h1", false);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledWith(habitReminderKey("h1"));
+
+    vi.doUnmock("../src/lib/storedFlag");
+    vi.unstubAllGlobals();
   });
 });
 

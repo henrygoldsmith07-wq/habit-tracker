@@ -525,6 +525,9 @@ export function useHabitData() {
           colour: input.colour,
           sort_order: habits?.length ?? 0,
           archived: false,
+          // The reason rides inside the queued insert; the optimistic row must
+          // carry it too or a habit created offline looks reasonless until sync.
+          why: payload.why,
           created_at: new Date().toISOString(),
           ...scheduleToRow(payload.schedule),
         };
@@ -584,7 +587,20 @@ export function useHabitData() {
       enqueue({ kind: "update_habit", payload: { id, ...update } });
       markChanged();
       setQueueSize(readQueue().length);
-      setHabits((c) => (c ?? []).map((h) => (h.id === id ? { ...h, name: trimmed, target_per_week: input.targetPerWeek, colour: input.colour, ...scheduleToRow(schedule) } : h)));
+      setHabits((c) =>
+        (c ?? []).map((h) =>
+          h.id === id
+            ? {
+                ...h,
+                name: trimmed,
+                target_per_week: input.targetPerWeek,
+                colour: input.colour,
+                why: update.why,
+                ...scheduleToRow(schedule),
+              }
+            : h,
+        ),
+      );
       setNotice("Offline — update queued.");
       return;
     }
@@ -660,7 +676,14 @@ export function useHabitData() {
       setNotice("Offline — archive queued.");
       return;
     }
-    const res = await api<DbHabit>(`/api/habits/${id}`, { method: "PATCH", body: JSON.stringify({ archived }) });
+    // The client knows which calendar day the person acted on. Without it the
+    // server stamps its own UTC day, so a pause can open/close on the wrong
+    // day near midnight and re-bucket a week — the same gap the offline path
+    // already closes by recording `effective_day`.
+    const res = await api<DbHabit>(`/api/habits/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archived, effective_day: todayRef.current }),
+    });
     if (!res.ok) {
       setError(res.message);
       return;
@@ -748,7 +771,20 @@ export function useHabitData() {
       }
       const res = await api<{ habits: number; checkins: number }>("/api/habits/import", {
         method: "POST",
-        body: JSON.stringify({ habits: parsed.data.habits, checkins: parsed.data.checkins.map((c) => ({ habit_id: c.habit_id, day: c.day, completed: c.completed })) }),
+        body: JSON.stringify({
+          habits: parsed.data.habits,
+          // Carry amount and note too. A backup that restored only ticks would
+          // silently discard what someone logged, even though the export kept
+          // it. Absent keys (older bundles) stay absent so the server preserves
+          // any stored metadata instead of clearing it.
+          checkins: parsed.data.checkins.map((c) => ({
+            habit_id: c.habit_id,
+            day: c.day,
+            completed: c.completed,
+            ...(c.value !== undefined ? { value: c.value } : {}),
+            ...(c.note !== undefined ? { note: c.note } : {}),
+          })),
+        }),
       });
       if (!res.ok) {
         setError(res.message);
