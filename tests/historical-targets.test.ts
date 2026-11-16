@@ -213,6 +213,11 @@ describe("a week is judged by the target that applied at its start", () => {
     // The week starting 2025-09-07 was begun at 3/week.
     expect(targetForWeek(schedule, "2025-09-07")).toBe(3);
     expect(targetForWeek(schedule, "2025-09-14")).toBe(5);
+    // The adaptive read-out must agree with that week's bar, not jump to the
+    // new target just because today's scalar already changed.
+    const plan = adaptivePlan(schedule, [], "2025-09-10");
+    expect(plan.normalTarget).toBe(3);
+    expect(plan.currentWeekStart).toBe("2025-09-07");
   });
 });
 

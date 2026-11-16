@@ -1,4 +1,4 @@
-import { addDays, type WeekStart } from "./date";
+import { addDays, startOfWeek, type WeekStart } from "./date";
 import { isPausedWeek, normalisePauses, type PauseList } from "./pauses";
 import { targetForWeek, type TargetSchedule } from "./targets";
 
@@ -320,7 +320,10 @@ function targetSustainability(input: InsightInput, weeks: readonly { count: numb
   const keptWeeks = weeks.filter((w) => w.count > 0);
   if (keptWeeks.length < MIN_WEEKS_FOR_PATTERN) return null;
   const typical = median(keptWeeks.map((w) => w.count));
-  const current = targetForWeek(input.schedule, input.todayISO);
+  // Compare kept weeks against the bar in force for the *current week*, not
+  // the day: a mid-week edit is dated after the week started and does not
+  // change the target this week is being kept against.
+  const current = targetForWeek(input.schedule, startOfWeek(input.todayISO, input.weekStart ?? 0));
   if (typical >= current) return null;
   if (typical === 0) return null;
   return {

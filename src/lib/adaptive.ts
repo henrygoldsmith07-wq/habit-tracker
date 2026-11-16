@@ -94,8 +94,11 @@ export function adaptivePlan(
   // them identical so a boundary habit is not judged by a day it never lived.
   const createdLocalDay = createdAt ? localDayOf(createdAt) : "0000-01-01";
   const schedule = scheduleOf(target, createdLocalDay);
-  const normalTarget = targetForWeek(schedule, todayISO);
   const currentWeekStart = startOfWeek(todayISO, weekStartDay);
+  // A mid-week target change is dated after this week began, so scoring the
+  // week from `todayISO` would jump the bar early and contradict the history
+  // table, which correctly judges the week by the target it started with.
+  const normalTarget = targetForWeek(schedule, currentWeekStart);
   const createdWeekStart = createdAt ? startOfWeek(createdLocalDay, weekStartDay) : null;
   const pauseList = normalisePauses(opts.pauses ?? []);
 

@@ -33,7 +33,7 @@ export interface HabitView {
   id: string;
   name: string;
   colour: string;
-  /** The target in force today. The goal, and never silently lowered. */
+  /** The target in force for the current week. The goal, never silently lowered. */
   targetPerWeek: number;
   /**
    * The versioned weekly bar history — what each past week was judged against.
@@ -129,7 +129,10 @@ export function deriveViews(input: DeriveInput): HabitView[] {
     // value, which is what the person last chose.
     const targetSchedule = scheduleOf(targetRows[habit.id] ?? habit.target_per_week, createdDay);
     const pauses = pauseRows[habit.id] ?? [];
-    const targetPerWeek = targetOn(targetSchedule, today);
+    // The bar this week is judged against, not the day's value: a change made
+    // mid-week takes effect next week, so today's scalar can be ahead of the
+    // week the count and the history table are scored against.
+    const targetPerWeek = targetOn(targetSchedule, startOfWeek(today, weekStart));
     const weekCount = weekCounts(done, today, 1, weekStart)[0]?.count ?? 0;
     const wk = weeklyStreak(done, targetSchedule, today, createdDay, weekStart);
     // A week the habit did not exist for is not an empty week - it is not the
