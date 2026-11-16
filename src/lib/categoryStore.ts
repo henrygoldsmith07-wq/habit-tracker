@@ -3,6 +3,8 @@
  * Off by default. Anything other than "1" is off.
  * Labels are display-only; never read by streaks/targets/floors.
  */
+import { notifyStoredFlag } from "./storedFlag";
+
 export const CATEGORY_OPT_IN_KEY = "habit-tracker-category-opt-in";
 export const CATEGORY_LABELS_KEY = "habit-tracker-category-labels-v1";
 
@@ -37,6 +39,11 @@ export function writeCategoryOptIn(enabled: boolean, explicit?: CategoryStore): 
   try {
     s.setItem(CATEGORY_OPT_IN_KEY, enabled ? "1" : "0");
     if (!enabled) s.removeItem(CATEGORY_LABELS_KEY);
+    // The settings panel and every badge read these keys. Without the
+    // notification, opting out says "stored labels deleted" while badges keep
+    // showing the old cloud label until a reload.
+    notifyStoredFlag(CATEGORY_OPT_IN_KEY);
+    if (!enabled) notifyStoredFlag(CATEGORY_LABELS_KEY);
   } catch {
     /* blocked storage: stays off */
   }
@@ -67,6 +74,8 @@ export function writeCategoryLabels(map: CategoryMap, explicit?: CategoryStore):
   if (!s) return;
   try {
     s.setItem(CATEGORY_LABELS_KEY, JSON.stringify(map));
+    // Badges derive from this map and must refresh when a classification lands.
+    notifyStoredFlag(CATEGORY_LABELS_KEY);
   } catch {
     /* quota/blocked: labels are optional */
   }

@@ -114,3 +114,27 @@ describe("explicit opt-in gate", () => {
     expect(readCategoryLabels(s)).toEqual({});
   });
 });
+
+describe("category storage notifications", () => {
+  it("wakes the settings panel and badges after every relevant write", async () => {
+    // Without these notifications a toggle flipped in one component leaves
+    // another showing the old value, and opting out says labels are deleted
+    // while badges keep displaying the cloud label until a reload.
+    const notify = vi.fn();
+    vi.doMock("../src/lib/storedFlag", () => ({ notifyStoredFlag: notify }));
+    vi.resetModules();
+    const { writeCategoryOptIn, writeCategoryLabels } = await import("../src/lib/categoryStore");
+    const s = memStore();
+
+    writeCategoryOptIn(true, s);
+    expect(notify).toHaveBeenCalledWith(CATEGORY_OPT_IN_KEY);
+    writeCategoryLabels({ run: "exercise" }, s);
+    expect(notify).toHaveBeenCalledWith(CATEGORY_LABELS_KEY);
+    notify.mockClear();
+    writeCategoryOptIn(false, s);
+    expect(notify).toHaveBeenCalledWith(CATEGORY_OPT_IN_KEY);
+    expect(notify).toHaveBeenCalledWith(CATEGORY_LABELS_KEY);
+
+    vi.doUnmock("../src/lib/storedFlag");
+  });
+});

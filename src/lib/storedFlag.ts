@@ -39,16 +39,26 @@ export function notifyStoredFlag(key: string): void {
   for (const listener of listeners.get(key) ?? []) listener();
 }
 
-export function useStoredFlag(key: string, read: () => boolean): boolean {
+/**
+ * Reactive read of any primitive stored under `key`, not just a boolean.
+ * Writers must call `notifyStoredFlag(key)` for same-tab updates; the storage
+ * event covers other tabs. The server snapshot is `serverValue` so no stored
+ * value is ever emitted into server-rendered markup.
+ */
+export function useStoredValue<T>(key: string, read: () => T, serverValue: T): T {
   return useSyncExternalStore(
     (listener) => subscribe(key, listener),
     () => {
       try {
         return read();
       } catch {
-        return false;
+        return serverValue;
       }
     },
-    () => false,
+    () => serverValue,
   );
+}
+
+export function useStoredFlag(key: string, read: () => boolean): boolean {
+  return useStoredValue(key, read, false);
 }

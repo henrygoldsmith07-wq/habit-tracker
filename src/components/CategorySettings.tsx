@@ -1,20 +1,13 @@
 "use client";
-import { useMemo, useState } from "react";
-import { readCategoryLabels, readCategoryOptIn, writeCategoryOptIn } from "@/lib/categoryStore";
+import { readCategoryLabels, readCategoryOptIn, writeCategoryOptIn, CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "@/lib/categoryStore";
 import { localCategory } from "@/lib/categories";
+import { useStoredFlag, useStoredValue } from "@/lib/storedFlag";
 
 /** Opt-in toggle for optional cloud enrichment of habit categories. */
 export function CategorySettings() {
-  // localStorage is read once in the state initialiser. The old code also
-  // re-read it in a mount effect, which is the same value the initialiser
-  // already produced and only bought a redundant cascading render.
-  const [enabled, setEnabled] = useState<boolean>(() => {
-    try {
-      return readCategoryOptIn();
-    } catch {
-      return false;
-    }
-  });
+  // Reactive, like the other opt-ins: flipping the toggle here must update an
+  // already-open settings panel, and the storage event covers other tabs.
+  const enabled = useStoredFlag(CATEGORY_OPT_IN_KEY, readCategoryOptIn);
   return (
     <section aria-labelledby="category-settings-title" className="rounded-xl border border-line bg-surface p-4">
       <div className="flex items-start gap-3">
@@ -31,12 +24,7 @@ export function CategorySettings() {
           <input
             type="checkbox"
             checked={enabled}
-            onChange={(event) => {
-              setEnabled(event.target.checked);
-              try {
-                writeCategoryOptIn(event.target.checked);
-              } catch { /* stays off */ }
-            }}
+            onChange={(event) => writeCategoryOptIn(event.target.checked)}
             className="peer sr-only"
           />
           <span
@@ -50,24 +38,29 @@ export function CategorySettings() {
 }
 
 export function CategoryBadge({ name }: { name: string }) {
-  // The label is a pure, synchronous function of `name` plus the stored label
-  // map, so it is derived during render instead of being copied into state by
-  // an effect. The previous effect re-read localStorage on mount and on every
-  // rename and pushed the result through setState — a cascading render that
-  // always produced the value the initialiser had already computed.
-  const label = useMemo(() => {
-    try {
-      const hit = readCategoryLabels()[name.trim().toLowerCase()];
-      if (typeof hit === "string" && hit) return hit;
-    } catch {
-      // Blocked or corrupted storage falls through to the local guess.
-    }
-    try {
-      return localCategory(name).label;
-    } catch {
-      return "other";
-    }
-  }, [name]);
+  // The label is a pure function of `name` plus the stored map — but the map
+  // changes when a classification lands or when someone opts out, which
+  // deletes every stored label. A mount-time snapshot kept showing the old
+  // cloud label after both. Reading through useStoredValue makes the badge
+  // follow the map, while keeping the local guess as the honest fallback.
+  const storedLabel = useStoredValue(
+    CATEGORY_LABELS_KEY,
+    () => {
+      try {
+        return readCategoryLabels()[name.trim().toLowerCase()] ?? "";
+      } catch {
+        return ""; // blocked or corrupted storage falls through to the guess
+      }
+    },
+    "",
+  );
+  let label: string;
+  try {
+    label = localCategory(name).label;
+  } catch {
+    label = "other";
+  }
+  if (storedLabel) label = storedLabel;
   return (
     <span className="rounded-full border border-line bg-bg px-2 py-0.5 text-[11px] text-ink3" title="Optional organisation label — never affects streaks or targets">
       {label}
