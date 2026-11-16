@@ -13,7 +13,7 @@
  * ringed so the strip answers "which day is now?" without a legend.
  */
 
-import { addDays, startOfWeek, WEEKDAY_INITIALS, WEEKDAY_NAMES, weekdayOf, type WeekStart } from "@/lib/date";
+import { addDays, localDayOf, startOfWeek, WEEKDAY_INITIALS, WEEKDAY_NAMES, weekdayOf, type WeekStart } from "@/lib/date";
 import type { HabitView } from "@/lib/data";
 
 interface DayStripProps {
@@ -27,28 +27,35 @@ interface DayStripProps {
 export function DayStrip({ view, today, weekStart, toggle }: DayStripProps) {
   const weekStartDay = startOfWeek(today, weekStart);
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStartDay, i));
+  // The History corrector already refuses days before the habit existed. Offer
+  // the same rule here: a check-in before creation is stored but can never be
+  // counted, because the weekly target starts on the creation day.
+  const createdDay = localDayOf(view.createdAt);
 
   return (
     <div className="mt-2 flex items-center gap-1" role="group" aria-label={`Days for ${view.name}`}>
       {days.map((day) => {
         const done = view.completedDays.has(day);
         const isFuture = day > today;
+        const beforeStart = day < createdDay;
+        const editable = !isFuture && !beforeStart;
         const isToday = day === today;
         const weekday = weekdayOf(day);
         const label = `${done ? "Unmark" : "Mark"} ${WEEKDAY_NAMES[weekday]} ${day} for ${view.name}`;
+        const reason = isFuture ? "still to come" : beforeStart ? "before this habit started" : null;
         return (
           <button
             key={day}
             type="button"
-            disabled={isFuture}
+            disabled={!editable}
             aria-pressed={done}
             aria-label={label}
-            title={`${WEEKDAY_NAMES[weekday]} ${day}${isToday ? " — today" : ""}`}
+            title={`${WEEKDAY_NAMES[weekday]} ${day}${reason ? ` — ${reason}` : isToday ? " — today" : ""}`}
             onClick={() => void toggle(view.id, day, !done)}
             className={`flex h-7 w-7 flex-col items-center justify-center rounded-md border text-[0.65rem] font-medium transition-colors ${
               done
                 ? "border-success bg-success text-onaccent"
-                : isFuture
+                : !editable
                   ? "border-line bg-transparent text-ink3 opacity-40"
                   : isToday
                     ? "border-success bg-bg text-success hover:bg-successsoft"
