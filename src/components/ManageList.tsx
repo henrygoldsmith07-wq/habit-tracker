@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { HabitForm } from "./HabitForm";
 import { CategoryBadge } from "./CategorySettings";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
+import { scrollBehavior } from "@/lib/theme";
 import type { HabitInput, HabitView } from "@/lib/data";
 import type { WeekStart } from "@/lib/date";
 
@@ -33,7 +34,9 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
   // effect cannot cascade.
   useEffect(() => {
     if (!editingId) return;
-    formSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // CSS reduces animations for this preference, but an explicit smooth
+    // scroll bypasses CSS — decide it here so the focus stays accessible.
+    formSectionRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
     formSectionRef.current?.querySelector<HTMLInputElement>("#habit-name")?.focus({ preventScroll: true });
   }, [editingId]);
 
@@ -149,6 +152,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                 <button
                   type="button"
                   onClick={() => setEditingId(view.id)}
+                  aria-label={`Edit ${view.name}`}
                   className="rounded-lg px-3 py-1.5 text-sm text-ink2 hover:text-ink"
                 >
                   Edit
@@ -156,6 +160,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                 <button
                   type="button"
                   onClick={() => void setArchived(view.id, true)}
+                  aria-label={`Archive ${view.name}`}
                   className="rounded-lg px-3 py-1.5 text-sm text-ink3 hover:text-ink"
                 >
                   Archive
@@ -179,6 +184,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                 <button
                   type="button"
                   onClick={() => void setArchived(view.id, false)}
+                  aria-label={`Restore ${view.name}`}
                   className="rounded-lg px-3 py-1.5 text-sm text-ink2 hover:text-ink"
                 >
                   Restore
@@ -190,6 +196,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                       void removeHabit(view.id);
                     }
                   }}
+                  aria-label={`Delete ${view.name}`}
                   className="rounded-lg px-3 py-1.5 text-sm text-danger hover:opacity-80"
                 >
                   Delete

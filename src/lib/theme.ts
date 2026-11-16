@@ -45,6 +45,25 @@ function systemPrefersDark(): boolean {
   }
 }
 
+/**
+ * Whether the OS asked for less motion. CSS animations and transitions already
+ * honour this through the media query, but an explicit `scrollIntoView({
+ * behavior: "smooth" })` ignores CSS — the callers that scroll need to ask
+ * here instead. Absent or blocked matchMedia means no preference was expressed.
+ */
+export function prefersReducedMotion(): boolean {
+  try {
+    return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** The scroll behavior to pair with a programmatic focus/scroll. */
+export function scrollBehavior(): ScrollBehavior {
+  return prefersReducedMotion() ? "auto" : "smooth";
+}
+
 /** The concrete appearance a preference resolves to under the current OS setting. */
 export function resolveDark(preference: ThemePreference): boolean {
   return preference === "system" ? systemPrefersDark() : preference === "dark";
