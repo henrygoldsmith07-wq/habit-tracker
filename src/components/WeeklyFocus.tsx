@@ -151,14 +151,9 @@ export function WeeklyFocus({ views, today, weekStart }: { views: readonly Habit
  * precedent (inline, local, never a notification).
  */
 export function WeeklyFocusSettings() {
-  // Read once in the initialiser; no mount-effect cascade needed.
-  const [enabled, setEnabled] = useState<boolean>(() => {
-    try {
-      return readWeeklyFocusOptIn();
-    } catch {
-      return false;
-    }
-  });
+  // Reactive like the gate: the toggle lives in Manage, but this panel and
+  // other tabs must see the change without a reload.
+  const enabled = useStoredFlag(WEEKLY_FOCUS_KEY, readWeeklyFocusOptIn);
   return (
     <section aria-labelledby="weekly-focus-settings-title" className="rounded-xl border border-line bg-surface p-4">
       <div className="flex items-start gap-3">
@@ -175,14 +170,7 @@ export function WeeklyFocusSettings() {
           <input
             type="checkbox"
             checked={enabled}
-            onChange={(event) => {
-              setEnabled(event.target.checked);
-              try {
-                writeWeeklyFocusOptIn(event.target.checked);
-              } catch {
-                /* stays off */
-              }
-            }}
+            onChange={(event) => writeWeeklyFocusOptIn(event.target.checked)}
             className="peer sr-only"
           />
           <span

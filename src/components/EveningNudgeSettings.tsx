@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { readEveningNudge, writeEveningNudge } from "@/lib/nudge";
+import { EVENING_NUDGE_KEY, readEveningNudge, writeEveningNudge } from "@/lib/nudge";
+import { useStoredFlag } from "@/lib/storedFlag";
 
 /**
  * Buried opt-in for the single evening line. Off by default; lives in Manage
  * next to the other quiet settings, never on the check-in screen itself.
  */
 export function EveningNudgeSettings() {
-  const [enabled, setEnabled] = useState<boolean>(() => readEveningNudge());
+  const enabled = useStoredFlag(EVENING_NUDGE_KEY, readEveningNudge);
 
   return (
     <section aria-labelledby="evening-nudge-title" className="rounded-xl border border-line bg-surface p-4">
@@ -27,10 +27,7 @@ export function EveningNudgeSettings() {
           <input
             type="checkbox"
             checked={enabled}
-            onChange={(event) => {
-              setEnabled(event.target.checked);
-              writeEveningNudge(event.target.checked);
-            }}
+            onChange={(event) => writeEveningNudge(event.target.checked)}
             className="peer sr-only"
           />
           <span

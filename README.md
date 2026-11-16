@@ -365,8 +365,8 @@ Alongside it: `Strict-Transport-Security`, `X-Content-Type-Options`,
 ## Tests
 
 ```bash
-npm run verify         # lint + typecheck + unit tests
-npm run test:security  # standalone security self-audit
+npm run verify         # lint + typecheck + unit tests + Node self-audits
+npm run test:security  # standalone security + deploy-skip self-audits
 npm run e2e            # Playwright across Chromium/Firefox/WebKit + mobile profiles
 ```
 
@@ -403,5 +403,5 @@ in filename order.
 | `npm run verify` | Lint + TypeScript + unit tests — the explicit verification gate (CI runs this) |
 | `npm run lint` / `typecheck` | ESLint and `tsc --noEmit` individually |
 | `npm test` / `test:watch` | Unit tests, once or in watch mode |
-| `npm run test:security` | Security self-audit of auth, isolation, headers, config |
+| `npm run test:security` | Node self-audits: security properties plus deploy-skip glob boundaries |
 | `npm run e2e` | Playwright smoke/auth/offline/multi-tab/a11y across the browser matrix (run `e2e:install` first on a fresh checkout to fetch the browsers) |

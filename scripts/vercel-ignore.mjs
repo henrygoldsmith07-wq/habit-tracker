@@ -42,7 +42,7 @@ function escapeRegex(value) {
 function matchesGlob(filePath, pattern) {
   const file = normalize(filePath);
   const glob = normalize(pattern);
-  let source = "^";
+  let source = "";
   for (let i = 0; i < glob.length; i += 1) {
     const char = glob[i];
     if (char !== "*") {
@@ -61,7 +61,11 @@ function matchesGlob(filePath, pattern) {
       source += "[^/]*";
     }
   }
-  return new RegExp(`${source}$`).test(file);
+  // Anchor at BOTH ends. Without the leading ^, a pattern like `e2e/**` also
+  // matched `src/e2e/helpers.ts`; without the trailing $, it matched
+  // `e2e-old/helpers.ts`. Either mistake could skip a deployment that changed
+  // runtime code, serving stale code while the build is green.
+  return new RegExp(`^${source}$`).test(file);
 }
 
 function isIgnored(filePath) {
