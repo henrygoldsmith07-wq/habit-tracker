@@ -1,13 +1,32 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { adaptivePlan } from "../src/lib/adaptive";
 import { resilienceProfile } from "../src/lib/resilience";
 import { bestStreak, completionRate, currentStreak, weekCounts, weeklyStreak } from "../src/lib/streaks";
 import { exportableRows, buildExport, parseImportJSON } from "../src/lib/exportImport";
 
-// Core paths must not import the optional classifier stack.
-// If categories/classifyClient ever leak into streaks/adaptive/resilience/
-// exportImport/storage/sync, this test fails loudly.
+// Core paths must not import the optional classifier stack. The behaviour
+// tests below show category-free inputs produce the same output; the static
+// test added at the end of this block enforces the no-import claim itself.
 describe("core isolation from classifier.dev (no dependency, identical behaviour)", () => {
+  it("does not import the classifier stack anywhere in the core", () => {
+    for (const name of [
+      "streaks",
+      "adaptive",
+      "resilience",
+      "exportImport",
+      "storage",
+      "sync",
+    ]) {
+      const src = readFileSync(join(process.cwd(), "src", "lib", `${name}.ts`), "utf8");
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, " ");
+      expect(code, `${name} must not depend on categories`).not.toMatch(
+        /from\s+["'][^"']*\/?(categories|categoryStore|classifyClient)["']/,
+      );
+    }
+  });
+
   it("streak maths ignore any category field that rides along", () => {
     const days = ["2025-07-02", "2025-07-03", "2025-07-04"];
     expect(currentStreak(days, "2025-07-04")).toBe(3);

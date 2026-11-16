@@ -95,7 +95,7 @@ server will accept, and the pooler is what absorbs that:
 postgres://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres
 ```
 
-Apply `supabase/migrations/0001_initial_schema.sql` once to create the schema.
+Apply every file in `supabase/migrations/` once, in filename order, to create the schema. `0001` only creates the base tables; target history, pauses, the week-start setting, check-in notes, the habit reason and the rhythm columns come from `0002`–`0005`. CI applies them the same way.
 The app never creates tables against a real `DATABASE_URL` — schema changes
 are deliberate migrations, not a side effect of a request.
 
@@ -400,7 +400,7 @@ in filename order.
 | --- | --- |
 | `npm run dev` / `build` | Next.js dev server / production build |
 | `npm start` | Serves the production build (run `build` first; needs `DATABASE_URL` like any server run) |
-| `npm run verify` | Lint + TypeScript + unit tests — the explicit verification gate (CI runs this) |
+| `npm run verify` | Lint + TypeScript + unit tests + Node self-audits — the explicit verification gate (CI runs this) |
 | `npm run lint` / `typecheck` | ESLint and `tsc --noEmit` individually |
 | `npm test` / `test:watch` | Unit tests, once or in watch mode |
 | `npm run test:security` | Node self-audits: security properties plus deploy-skip glob boundaries |

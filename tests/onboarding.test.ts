@@ -72,7 +72,7 @@ describe("onboarding", () => {
   it("is a prompt, not a tutorial", () => {
     // No step counter, no "step", no "next", no carousel of slides.
     const copy = visibleCopy();
-    for (const tutorialish of ["step 1", "step 2", "next →", "next →", "swipe", "slide"]) {
+    for (const tutorialish of ["step 1", "step 2", "next →", "tap next", "swipe", "slide"]) {
       expect(copy).not.toContain(tutorialish);
     }
     // One control, and it is the one action that matters.

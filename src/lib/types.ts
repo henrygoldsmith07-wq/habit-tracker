@@ -1,6 +1,7 @@
 /**
- * Row shapes as the database returns them (snake_case, as in the schema).
- * These mirror the tables in supabase/migrations/0001_initial_schema.sql.
+ * Client-facing row shapes (snake_case) produced by `db.ts`'s `toClient`
+ * normalisation — booleans are real booleans, numerics are numbers. Fields
+ * added by migrations 0002–0005 are optional here so legacy rows still load.
  */
 import type { PauseInterval } from "./pauses";
 import type { HabitSchedule, ScheduleKind } from "./schedule";

@@ -199,7 +199,7 @@ describe("planned days this week", () => {
     expect(done.plannedLeftThisWeek).toBe(1);
   });
 
-  it("is zero on the last planned day of the week", () => {
+  it("counts today on the last planned day until it is checked in", () => {
     const friday = derive({
       today: "2025-09-12",
       habits: [habit({ schedule_kind: "specific_days", schedule_days: [1, 3, 5] })],

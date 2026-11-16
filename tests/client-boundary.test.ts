@@ -93,7 +93,8 @@ describe("the client/server boundary", () => {
     // so they must stay on the shared side of the boundary.
     for (const name of ["src/lib/schedule.ts", "src/lib/scheduleRow.ts"]) {
       const src = source.get(join(process.cwd(), name));
-      if (src === undefined) continue; // not on this branch
+      // A guard that skips when its subject is missing protects nothing.
+      expect(src, `${name} must exist`).toBeDefined();
       expect(src, `${name} must not sit behind a client boundary`).not.toMatch(
         /^\s*["']use client["']/,
       );

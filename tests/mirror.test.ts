@@ -12,6 +12,7 @@ import {
   writePulseOptIn,
 } from "../src/lib/mirror";
 import { CACHE_KEY, QUEUE_KEY } from "../src/lib/storage";
+import { CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "../src/lib/categoryStore";
 import { REVIEW_SEEN_KEY } from "../src/lib/weekReview";
 import { WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY } from "../src/lib/weeklyFocus";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
@@ -98,7 +99,9 @@ describe("the local Pulse mirror", () => {
     expect(JSON.parse(JSON.stringify(mirror))).toEqual(mirror);
   });
 
-  it("carries every row it is given, completed or not", () => {
+  it("returns an empty check-in list when none are logged", () => {
+    // Non-completions are deliberately dropped by buildLocalMirror, so this
+    // asserts the empty case; the filtering is covered above.
     const mirror = buildLocalMirror(habits, [], "2025-06-10");
     expect(mirror.checkins).toEqual([]);
   });
@@ -154,6 +157,9 @@ describe("the local footprint", () => {
     expect(LOCAL_KEYS).toContain(PULSE_OPT_IN_KEY);
     expect(LOCAL_KEYS).toContain(QUEUE_KEY);
     expect(LOCAL_KEYS).toContain(CACHE_KEY);
+    // docs/CLASSIFIER.md cites this test as proof that opting out wipes both.
+    expect(LOCAL_KEYS).toContain(CATEGORY_OPT_IN_KEY);
+    expect(LOCAL_KEYS).toContain(CATEGORY_LABELS_KEY);
   });
 
   it("wipes planning and review state too, so a shared browser starts clean", () => {

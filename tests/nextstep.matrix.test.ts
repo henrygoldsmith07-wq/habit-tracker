@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptivePlan } from "../src/lib/adaptive";
+import { adaptivePlan, type AdaptivePlan } from "../src/lib/adaptive";
 import { nextStep } from "../src/lib/nextstep";
 
 /**
@@ -7,10 +7,11 @@ import { nextStep } from "../src/lib/nextstep";
  * imply a target is still achievable when the calendar says it cannot be —
  * and it must never turn that fact into a judgement about them.
  *
- * `state` and `targetUnreachable` are independent: an unreachable week can be
- * steady, protecting, or recovering. Every combination is covered, because the
- * unreachable case used to fall through to state-specific wording that told
- * people to go and get a target that was arithmetically out of reach.
+ * The unreachable check must come before every state-specific branch: it used
+ * to fall through to wording that told people to go and get a target that was
+ * arithmetically out of reach. `adaptivePlan` currently pairs unreachable with
+ * `protect`, so the impossible `recover + unreachable` combination is built
+ * synthetically below rather than assumed from a fixture.
  */
 
 function weekDays(weekStart: string, offsets: readonly number[]): string[] {
@@ -52,23 +53,30 @@ describe("nextStep never implies an impossible target is still live", () => {
       ...weekDays("2025-09-21", [0, 1]),
     ];
     const plan = adaptivePlan(6, history, "2025-09-27", undefined);
-    if (plan.targetUnreachable) {
-      expect(nextStep(plan)).toContain("out of reach");
-      expect(nextStep(plan)).not.toContain("Goal stays");
-    }
+    // Assert the fixture still produces the case before checking the message;
+    // an `if` here used to let the test pass with zero assertions.
+    expect(plan.targetUnreachable).toBe(true);
+    expect(nextStep(plan)).toContain("out of reach");
+    expect(nextStep(plan)).not.toContain("Goal stays");
   });
 
   it("says so even when recovering", () => {
-    const history = [
-      ...weekDays("2025-09-07", [0]),
-      ...weekDays("2025-09-14", [0]),
-      ...weekDays("2025-09-21", [0]),
-    ];
-    const plan = adaptivePlan(7, history, "2025-09-27");
-    if (plan.state === "recover") {
-      expect(plan.targetUnreachable).toBe(true);
-      expect(nextStep(plan)).toContain("out of reach");
-    }
+    // adaptivePlan never emits recover with targetUnreachable today, so build
+    // that combination explicitly to pin nextStep's branch order.
+    const plan: AdaptivePlan = {
+      normalTarget: 3,
+      floor: 2,
+      state: "recover",
+      nextFloor: 3,
+      currentWeekStart: "2025-09-21",
+      daysLeftInWeek: 1,
+      remainingToTarget: 3,
+      targetUnreachable: true,
+      targetAboveRecentPace: false,
+      recentWeekCounts: [],
+      recentWeekTargets: [],
+    };
+    expect(nextStep(plan)).toContain("out of reach");
   });
 });
 
