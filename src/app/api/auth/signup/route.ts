@@ -7,12 +7,16 @@ import {
   registerUser,
   setSessionCookie,
 } from "@/lib/auth-server";
+import { readJsonBody } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
   if (rateLimited(ip)) return json({ error: "Too many attempts — try again later" }, 429);
 
-  const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string };
+  // Same boundary as sign-in: req.json() resolves to null for a literal null
+  // body, which used to throw on property access. readJsonBody degrades it to
+  // an empty object so the normal validation gives a clean 400.
+  const body = await readJsonBody(req);
   try {
     const result = await registerUser(body.email ?? "", body.password ?? "");
     if (result.error || !result.user) return json({ error: result.error ?? "Signup failed" }, 400);

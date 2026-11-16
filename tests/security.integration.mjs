@@ -85,6 +85,21 @@ describe("security self-audit", () => {
       assert.match(read(route), /rateLimited/, `${route} needs throttling`);
     }
   });
+
+  test("credential endpoints validate the body instead of trusting a cast", () => {
+    // A JSON `null` body resolves from req.json(), so `as { email?: string }`
+    // hands null through and the first property read throws a 500. The shared
+    // reader turns every non-object body into {}, which the existing checks
+    // then reject with a clean 400.
+    for (const route of ["src/app/api/auth/signin/route.ts", "src/app/api/auth/signup/route.ts"]) {
+      const src = read(route);
+      assert.match(src, /await readJsonBody\(req\)/, `${route} must use the shared body reader`);
+      assert.ok(
+        !/req\.json\(\)\.catch/.test(src),
+        `${route} must not trust a raw req.json() cast`,
+      );
+    }
+  });
   test("the rate limiter evicts expired windows instead of growing forever", () => {
     // An unauthenticated caller controls the limiter's key, so an unbounded map
     // is a memory-exhaustion lever. Eviction must exist and run on a timer.
