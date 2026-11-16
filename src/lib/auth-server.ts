@@ -180,8 +180,19 @@ export async function requireUser(
   req: NextRequest,
 ): Promise<{ user: UserRow; denial?: undefined } | { user?: undefined; denial: NextResponse }> {
   const origin = req.headers.get("origin");
-  if (origin && new URL(origin).host !== req.headers.get("host")) {
-    return { denial: json({ error: "Cross-origin request refused" }, 403) };
+  if (origin) {
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      // "null" (sandboxed frames, file:// pages) and other malformed values
+      // are not proof of same origin. Refuse them rather than throwing and
+      // turning a guard into an unhandled 500.
+      return { denial: json({ error: "Cross-origin request refused" }, 403) };
+    }
+    if (originHost !== req.headers.get("host")) {
+      return { denial: json({ error: "Cross-origin request refused" }, 403) };
+    }
   }
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   let user: UserRow | null;

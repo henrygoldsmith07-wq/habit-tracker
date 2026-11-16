@@ -103,7 +103,13 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const checkins: Array<{ habit_id: string; day: string; completed: boolean }> = [];
+  const checkins: Array<{
+    habit_id: string;
+    day: string;
+    completed: boolean;
+    value?: number | null;
+    note?: string | null;
+  }> = [];
   for (const raw of rawCheckins) {
     const c = raw as Record<string, unknown>;
     if (typeof c.habit_id !== "string" || typeof c.day !== "string") {
@@ -112,7 +118,33 @@ export async function POST(req: NextRequest) {
     if (!isValidISODate(c.day) || typeof c.completed !== "boolean") {
       return json({ error: "checkin day/completed invalid" }, 400);
     }
-    checkins.push({ habit_id: c.habit_id as string, day: c.day as string, completed: c.completed as boolean });
+    const row: (typeof checkins)[number] = {
+      habit_id: c.habit_id as string,
+      day: c.day as string,
+      completed: c.completed as boolean,
+    };
+    // Same presence semantics as the normal check-in route: an absent key
+    // leaves a stored value/note untouched, an explicit null clears it. A
+    // restore therefore brings back the amount and note a person logged,
+    // instead of flattening every check-in to a bare tick.
+    if ("value" in c) {
+      const rawValue = c.value;
+      if (rawValue !== null && (typeof rawValue !== "number" || !Number.isFinite(rawValue) || rawValue < 0)) {
+        return json({ error: "checkin value must be a non-negative number or null" }, 400);
+      }
+      row.value = rawValue === null ? null : (rawValue as number);
+    }
+    if ("note" in c) {
+      const rawNote = c.note;
+      if (
+        rawNote !== null &&
+        (typeof rawNote !== "string" || rawNote.trim().length < 1 || rawNote.trim().length > 500)
+      ) {
+        return json({ error: "checkin note must be 1-500 characters or null" }, 400);
+      }
+      row.note = rawNote === null ? null : (rawNote as string).trim();
+    }
+    checkins.push(row);
   }
   const knownIds = new Set(habits.map((h) => h.id));
   for (const c of checkins) {

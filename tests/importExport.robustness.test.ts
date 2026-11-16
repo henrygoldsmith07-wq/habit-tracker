@@ -50,6 +50,37 @@ describe("import/export robustness", () => {
     expect(validateImport({ ...tooLong, habits: [{ ...tooLong.habits[0]!, why: "x".repeat(201) }] }).ok).toBe(false);
   });
 
+  it("carries a check-in's amount and note through a JSON backup round-trip", () => {
+    // These are display-only, but they are still part of what the person
+    // logged. CSV has always carried them; the restore format must too, or a
+    // backup silently flattens every annotated check-in to a bare tick.
+    const exp = buildExport({
+      habits: [habit],
+      checkins: [{ ...checkin("c1", "2025-07-01"), value: 3.5, note: "felt easy" }],
+      pulseOptIn: false,
+    });
+    expect(exp.checkins[0]).toMatchObject({ value: 3.5, note: "felt easy" });
+    expect(validateImport(exp).ok).toBe(true);
+
+    // Bundles written before these keys existed still import: absence means
+    // "leave stored metadata alone", not "clear it".
+    const legacy = {
+      ...exp,
+      checkins: [
+        { id: "c1", habit_id: "h1", day: "2025-07-01", completed: true, created_at: "2025-07-01T10:00:00.000Z" },
+      ],
+    };
+    expect(validateImport(legacy).ok).toBe(true);
+
+    const amended = (patch: Record<string, unknown>) =>
+      validateImport({ ...exp, checkins: [{ ...exp.checkins[0]!, ...patch }] });
+    expect(amended({ value: -1 }).ok).toBe(false);
+    expect(amended({ value: "3.5" }).ok).toBe(false);
+    expect(amended({ note: "" }).ok).toBe(false);
+    expect(amended({ note: "x".repeat(501) }).ok).toBe(false);
+    expect(amended({ value: null, note: null }).ok).toBe(true);
+  });
+
   it("carries no account identifier, so the bundle stays portable", () => {
     // The export is documented as portable across accounts and devices, and the
     // caller omits the top-level userId to that end. The per-habit user_id has

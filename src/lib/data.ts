@@ -59,7 +59,6 @@ export interface HabitInput {
   targetPerWeek: number;
   colour: string;
   /**
-  /**
    * When the habit is expected. Optional so every existing caller - and the
    * offline queue's older payloads - keeps working; absent means the flexible
    * weekly habit that was the only shape before.

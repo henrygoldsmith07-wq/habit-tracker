@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
 
 // Same in-process-Postgres discipline as db.test.ts — auth-server touches the
 // database, and must never reach a real one from a unit test.
@@ -15,6 +16,7 @@ const {
   issueSession,
   MIN_PASSWORD_LENGTH,
   registerUser,
+  requireUser,
   verifyPassword,
 } = auth;
 
@@ -129,5 +131,25 @@ describe("sessions", () => {
       user!.id,
     ]);
     expect(await getUserFromToken(token)).toBeNull();
+  });
+});
+
+describe("request guards", () => {
+  const request = (origin: string) =>
+    new NextRequest("http://localhost:3000/api/data", {
+      method: "POST",
+      headers: { origin, host: "localhost:3000" },
+    });
+
+  it("refuses a cross-origin mutation", async () => {
+    const { denial } = await requireUser(request("https://evil.example"));
+    expect(denial?.status).toBe(403);
+  });
+
+  it("refuses a malformed Origin instead of throwing a 500", async () => {
+    // Sandboxed frames and file:// pages send the literal string "null".
+    // new URL("null") throws, which used to escape the guard as a 500.
+    const { denial } = await requireUser(request("null"));
+    expect(denial?.status).toBe(403);
   });
 });

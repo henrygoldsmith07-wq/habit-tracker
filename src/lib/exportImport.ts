@@ -155,11 +155,20 @@ function sanitizeHabit(h: DbHabitExport): DbHabitExport {
 }
 
 function sanitizeCheckin(c: DbCheckin): DbCheckin {
+  // The quantity and note are display-only, but they are still part of the
+  // check-in the person wrote. Dropping them here would make every JSON
+  // backup silently lose them — CSV carries them but cannot be re-imported,
+  // so there would be no way to get them back. Keep the same bounds the API
+  // enforces so a bundle this build writes always validates on import.
+  const value = Number(c.value);
+  const note = typeof c.note === "string" ? c.note.trim().slice(0, 500) : "";
   return {
     id: String(c.id),
     habit_id: String(c.habit_id),
     day: String(c.day),
     completed: Boolean(c.completed),
+    value: c.value == null || !Number.isFinite(value) || value < 0 ? null : value,
+    note: note.length > 0 ? note : null,
     created_at: isISODate(c.created_at) ? c.created_at : new Date().toISOString(),
   };
 }
@@ -215,6 +224,22 @@ function validateCheckin(c: unknown, habits: DbHabitExport[]): string | null {
   if (typeof o.habit_id !== "string" || !o.habit_id) return "habit_id required";
   if (typeof o.day !== "string" || !isValidISODate(o.day)) return "day YYYY-MM-DD";
   if (typeof o.completed !== "boolean") return "completed boolean";
+  // Optional and carried by the JSON restore path. Legacy bundles omit them;
+  // an explicitly null value clears what was stored, so both forms must pass.
+  if (
+    o.value !== undefined &&
+    o.value !== null &&
+    (typeof o.value !== "number" || !Number.isFinite(o.value) || o.value < 0)
+  ) {
+    return "value must be a non-negative number or null";
+  }
+  if (
+    o.note !== undefined &&
+    o.note !== null &&
+    (typeof o.note !== "string" || o.note.trim().length < 1 || o.note.trim().length > 500)
+  ) {
+    return "note must be 1-500 characters or null";
+  }
   if (typeof o.created_at !== "string" || Number.isNaN(Date.parse(o.created_at))) return "created_at ISO";
   if (!habits.some((h) => h.id === o.habit_id)) return `habit_id ${o.habit_id} not in habits`;
   return null;

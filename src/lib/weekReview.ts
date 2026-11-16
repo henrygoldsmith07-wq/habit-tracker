@@ -96,13 +96,12 @@ export function buildWeekReview(
   let returnable = 0;
 
   for (const view of views) {
-    // A habit archived before this week is not part of how last week went; its
-    // own pause interval already marks it set aside, and showing it would be
-    // noise. Only habits that were actually live appear.
-    if (view.archived) continue;
-
     // Present in `weeks` means the habit lived this week (`weeks` is filtered
     // to weeks the habit existed for). Absent means it did not exist yet.
+    // This is the only existence test. A habit archived *after* this week was
+    // still live in it, so excluding it just because it is archived today
+    // would erase a week the person actually lived. Its pause interval, not
+    // the current `archived` flag, decides whether that week was "set aside".
     const thatWeek = view.weeks.find((week) => week.weekStart === weekToReview);
     if (!thatWeek) continue;
 

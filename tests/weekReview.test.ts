@@ -169,4 +169,33 @@ describe("the week in review", () => {
     expect(review.weekEnd).toBe("2025-09-07");
     expect(review.lines[0]).toMatchObject({ count: 3, outcome: "met" });
   });
+
+  it("keeps a habit that was archived this week in last week's review", () => {
+    // Archiving is a decision made *now*. A week the habit was alive for does
+    // not disappear from the record because someone set it aside this week.
+    const views = derive({
+      habits: [habit({ archived: true })],
+      checkins: new Map([["h1", new Set(weekDays(REVIEW_START, [0, 1, 2]))]]),
+    });
+    const review = buildWeekReview(views, "2025-09-10", 0)!;
+    expect(review.lines).toHaveLength(1);
+    expect(review.lines[0]).toMatchObject({ count: 3, outcome: "met" });
+    expect(review.metCount).toBe(1);
+  });
+
+  it("reads a week inside an archived habit's pause as set aside", () => {
+    // The pause, not the current archived flag, is what marks a week as not a
+    // record. An open pause covering the review week makes its outcome
+    // "paused" instead of an empty week the person never owed.
+    const views = derive({
+      habits: [habit({ archived: true })],
+      checkins: new Map<string, Set<string>>(),
+      pauseRows: { h1: [{ startDay: "2025-08-25", endDay: null }] },
+    });
+    const review = buildWeekReview(views, "2025-09-10", 0)!;
+    expect(review.lines).toHaveLength(1);
+    expect(review.lines[0]!.outcome).toBe("paused");
+    expect(review.pausedCount).toBe(1);
+    expect(review.trackedCount).toBe(0);
+  });
 });

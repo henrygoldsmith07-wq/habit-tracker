@@ -1,4 +1,4 @@
-import { addDays, startOfWeek, type WeekStart } from "./date";
+import { addDays, localDayOf, startOfWeek, type WeekStart } from "./date";
 import { isPausedWeek, normalisePauses, type PauseList } from "./pauses";
 import { weekCounts } from "./streaks";
 import { scheduleOf, targetForWeek, type TargetSchedule } from "./targets";
@@ -88,10 +88,15 @@ export function adaptivePlan(
   opts: AdaptiveOptions = {},
 ): AdaptivePlan {
   const weekStartDay = opts.weekStart ?? 0;
-  const schedule = scheduleOf(target, createdAt ? createdAt.slice(0, 10) : "0000-01-01");
+  // `created_at` is an instant, not a calendar label. Slicing its first ten
+  // characters would anchor the schedule to the UTC day; every other ledger
+  // rule uses the local day the person actually created the habit on. Keep
+  // them identical so a boundary habit is not judged by a day it never lived.
+  const createdLocalDay = createdAt ? localDayOf(createdAt) : "0000-01-01";
+  const schedule = scheduleOf(target, createdLocalDay);
   const normalTarget = targetForWeek(schedule, todayISO);
   const currentWeekStart = startOfWeek(todayISO, weekStartDay);
-  const createdWeekStart = createdAt ? startOfWeek(createdAt.slice(0, 10), weekStartDay) : null;
+  const createdWeekStart = createdAt ? startOfWeek(createdLocalDay, weekStartDay) : null;
   const pauseList = normalisePauses(opts.pauses ?? []);
 
   const allWeeks = weekCounts(completedDays, todayISO, RECENT_WEEKS + 1, weekStartDay);
