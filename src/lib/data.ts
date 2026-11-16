@@ -16,6 +16,7 @@ import { DEFAULT_WEEK_START, msUntilNextLocalMidnight, todayISO, toWeekStart, ty
 import { MAX_ACTIVE_HABITS } from "./limits";
 import type { PauseInterval } from "./pauses";
 import type { TargetVersion } from "./targets";
+import { newClientId } from "./validation";
 import { normaliseSchedule, type HabitSchedule } from "./schedule";
 import { scheduleFromRow } from "./scheduleRow";
 import { scheduleToRow } from "./scheduleRow";
@@ -500,7 +501,7 @@ export function useHabitData() {
       // One id per user action, reused on every retry. If the server commits
       // but the response is lost, the replayed insert resolves to the same
       // row instead of creating a duplicate with a split history.
-      const clientId = crypto.randomUUID();
+      const clientId = newClientId();
       const payload = {
         name: trimmed,
         client_id: clientId,

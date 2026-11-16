@@ -16,6 +16,24 @@ export const HABIT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** Client-generated id used to make an insert idempotent across retries. */
 export const CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Generates a client id. `crypto.randomUUID` needs a secure context, so it is
+ * absent when the app is opened over plain HTTP (a LAN dev address, for
+ * example). `getRandomValues` works everywhere; use it for the fallback and
+ * set the UUID version/variant bits so the result matches CLIENT_ID.
+ */
+export function newClientId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** Display order is a small non-negative integer, bounded by the DB's `integer` column. */
 export function isSortOrder(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000;

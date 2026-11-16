@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NextRequest } from "next/server";
-import { CLIENT_ID, HABIT_ID, HEX_COLOUR, readJsonBody } from "../src/lib/validation";
+import { CLIENT_ID, HABIT_ID, HEX_COLOUR, newClientId, readJsonBody } from "../src/lib/validation";
 
 /**
  * Route input guards. The bug these pin: `req.json()` resolves (not rejects)
@@ -33,6 +33,20 @@ describe("route body reading", () => {
 });
 
 describe("client-generated insert ids", () => {
+  it("generates a valid id even where randomUUID is unavailable", () => {
+    const native = crypto.randomUUID;
+    try {
+      // Plain HTTP contexts have getRandomValues but no randomUUID.
+      Object.defineProperty(globalThis.crypto, "randomUUID", { value: undefined, configurable: true });
+      const id = newClientId();
+      expect(CLIENT_ID.test(id)).toBe(true);
+      expect(id.charAt(14)).toBe("4");
+      expect(["8", "9", "a", "b"]).toContain(id.charAt(19));
+    } finally {
+      Object.defineProperty(globalThis.crypto, "randomUUID", { value: native, configurable: true });
+    }
+  });
+
   it("accepts a UUID and rejects shapes that could reach a primary key", () => {
     expect(CLIENT_ID.test("11111111-2222-4333-8444-555555555555")).toBe(true);
     for (const bad of ["", "temp-1", "not-a-uuid", "11111111-2222-3333-4444-55555555555g", "x".repeat(64)]) {
