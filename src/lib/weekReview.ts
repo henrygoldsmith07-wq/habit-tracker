@@ -3,6 +3,9 @@ import { isPausedWeek, normalisePauses } from "./pauses";
 import { targetForWeek } from "./targets";
 import type { HabitView } from "./derive";
 
+/** Where the dismissed week is remembered. Shared with the local-footprint wipe. */
+export const REVIEW_SEEN_KEY = "habit-week-review-seen-v1";
+
 /**
  * How one habit's just-ended week actually went, against the target that was
  * in force that week. Never a grade — the four states are the same distinction

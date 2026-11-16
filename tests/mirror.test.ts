@@ -12,6 +12,8 @@ import {
   writePulseOptIn,
 } from "../src/lib/mirror";
 import { CACHE_KEY, QUEUE_KEY } from "../src/lib/storage";
+import { REVIEW_SEEN_KEY } from "../src/lib/weekReview";
+import { WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY } from "../src/lib/weeklyFocus";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 /** In-memory stand-in for localStorage so the mirror is testable in node. */
@@ -152,5 +154,20 @@ describe("the local footprint", () => {
     expect(LOCAL_KEYS).toContain(PULSE_OPT_IN_KEY);
     expect(LOCAL_KEYS).toContain(QUEUE_KEY);
     expect(LOCAL_KEYS).toContain(CACHE_KEY);
+  });
+
+  it("wipes planning and review state too, so a shared browser starts clean", () => {
+    // These keys are local-only, but they belong to the account that set them.
+    // A second account on the same device must not inherit a week plan or a
+    // dismissal that suppresses its own week-in-review.
+    const storage = fakeStorage();
+    for (const key of [WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY, REVIEW_SEEN_KEY]) {
+      storage.store.set(key, "1");
+      expect(LOCAL_KEYS).toContain(key);
+    }
+    clearLocalFootprint(storage);
+    for (const key of [WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY, REVIEW_SEEN_KEY]) {
+      expect(storage.store.has(key)).toBe(false);
+    }
   });
 });

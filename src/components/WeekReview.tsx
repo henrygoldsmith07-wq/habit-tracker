@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { weekTally, type HabitWeekOutcome, type WeekReview as WeekReviewData } from "@/lib/weekReview";
+import { REVIEW_SEEN_KEY, weekTally, type HabitWeekOutcome, type WeekReview as WeekReviewData } from "@/lib/weekReview";
 
 /**
  * A calm closing of the week that just ended.
@@ -22,8 +22,6 @@ import { weekTally, type HabitWeekOutcome, type WeekReview as WeekReviewData } f
  * It is shown once per week (a dismissal is remembered, never blocking the
  * current week's work) and never for a week with nothing to say.
  */
-
-const REVIEW_SEEN_KEY = "habit-week-review-seen-v1";
 
 // localStorage is external mutable state, so it is read through
 // useSyncExternalStore rather than copied into component state on mount —

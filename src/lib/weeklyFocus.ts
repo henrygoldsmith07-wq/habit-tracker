@@ -27,9 +27,9 @@ import { notifyStoredFlag } from "./storedFlag";
 /** Opt-in flag. Stored as `"1"`/`"0"`, default off (absent = off). */
 export const WEEKLY_FOCUS_KEY = "habit-tracker-weekly-focus";
 /** Picks for one week: habit id → up to 7 ISO day labels. */
-const WEEKLY_FOCUS_PLAN_KEY = "habit-tracker-weekly-focus-plan";
+export const WEEKLY_FOCUS_PLAN_KEY = "habit-tracker-weekly-focus-plan";
 /** The week-start the saved picks belong to. */
-const WEEKLY_FOCUS_WEEK_KEY = "habit-tracker-weekly-focus-week";
+export const WEEKLY_FOCUS_WEEK_KEY = "habit-tracker-weekly-focus-week";
 
 export function readWeeklyFocusOptIn(): boolean {
   try {
