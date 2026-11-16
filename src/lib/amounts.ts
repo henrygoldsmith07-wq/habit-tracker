@@ -127,6 +127,19 @@ export function amountStats(entries: readonly AmountEntry[]): AmountStats {
   };
 }
 
+/**
+ * Parses the free-text amount field. Empty means "no amount"; a non-empty but
+ * invalid value is reported so the editor can refuse to save it rather than
+ * silently dropping what the person typed.
+ */
+export function parseAmountInput(raw: string): { value: number | null; invalid: boolean } {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { value: null, invalid: false };
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return { value: null, invalid: true };
+  return { value: parsed, invalid: false };
+}
+
 /** Formats a quantity for display: integers stay integer, fractions keep one dot. */
 export function formatAmount(n: number): string {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);

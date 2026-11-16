@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { amountStats, amountTrendSentence, formatAmount } from "../src/lib/amounts";
+import { amountStats, amountTrendSentence, formatAmount, parseAmountInput } from "../src/lib/amounts";
 
 const entry = (day: string, value: number) => ({ day, value });
+
+describe("amount field parsing", () => {
+  it("treats an empty field as no amount", () => {
+    expect(parseAmountInput("  ")).toEqual({ value: null, invalid: false });
+  });
+
+  it("accepts whole and fractional non-negative numbers", () => {
+    expect(parseAmountInput("5")).toEqual({ value: 5, invalid: false });
+    expect(parseAmountInput(" 3.5 ")).toEqual({ value: 3.5, invalid: false });
+  });
+
+  it("rejects text and negatives rather than silently dropping them", () => {
+    expect(parseAmountInput("abc").invalid).toBe(true);
+    expect(parseAmountInput("5 miles").invalid).toBe(true);
+    expect(parseAmountInput("-2").invalid).toBe(true);
+    expect(parseAmountInput("Infinity").invalid).toBe(true);
+  });
+});
 
 describe("amount statistics", () => {
   it("returns an empty read when nothing is logged", () => {

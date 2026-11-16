@@ -20,6 +20,7 @@
  */
 
 import { useId, useState } from "react";
+import { parseAmountInput } from "@/lib/amounts";
 import type { CheckinMeta } from "@/lib/data";
 import { WEEKDAY_NAMES, weekdayOf } from "@/lib/date";
 
@@ -41,7 +42,7 @@ export function CheckinNoteEditor({ habitName, day, today, value, note, onSave }
   const noteId = useId();
   const [amount, setAmount] = useState(value == null ? "" : String(value));
   const [text, setText] = useState(note ?? "");
-  const [flash, setFlash] = useState<string | null>(null);
+  const [flash, setFlash] = useState<{ text: string; ok: boolean } | null>(null);
   const hasStored = value != null || note != null;
 
   const isToday = day === today;
@@ -50,19 +51,23 @@ export function CheckinNoteEditor({ habitName, day, today, value, note, onSave }
 
   const save = async () => {
     const trimmed = text.trim();
-    const amountTrimmed = amount.trim();
-    const parsed = amountTrimmed === "" ? null : Number(amountTrimmed);
-    const safeAmount = parsed != null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+    const parsed = parseAmountInput(amount);
+    // Silently turning "5 miles" or "abc" into no amount while saying "Saved"
+    // lost what the person typed. Refuse the save and say why instead.
+    if (parsed.invalid) {
+      setFlash({ text: "Amount must be a non-negative number (e.g. 5 or 3.5).", ok: false });
+      return;
+    }
     const safeNote = trimmed.length >= 1 && trimmed.length <= 500 ? trimmed : null;
-    await onSave({ value: safeAmount, note: safeNote });
-    setFlash(`Saved ${habitName} for ${dayWord}.`);
+    await onSave({ value: parsed.value, note: safeNote });
+    setFlash({ text: `Saved ${habitName} for ${dayWord}.`, ok: true });
   };
 
   const clear = async () => {
     setAmount("");
     setText("");
     await onSave({ value: null, note: null });
-    setFlash(`Cleared ${habitName} for ${dayWord}.`);
+    setFlash({ text: `Cleared ${habitName} for ${dayWord}.`, ok: true });
   };
 
   return (
@@ -116,8 +121,12 @@ export function CheckinNoteEditor({ habitName, day, today, value, note, onSave }
             Clear
           </button>
         ) : null}
-        <span aria-live="polite" className="text-xs text-ink3">
-          {flash ?? `Optional. Saving marks ${dayWord} done.`}
+        <span
+          role={flash && !flash.ok ? "alert" : "status"}
+          aria-live="polite"
+          className={`text-xs ${flash && !flash.ok ? "text-danger" : "text-ink3"}`}
+        >
+          {flash ? flash.text : `Optional. Saving marks ${dayWord} done.`}
         </span>
       </div>
     </div>
