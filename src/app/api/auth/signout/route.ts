@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { destroySession, SESSION_COOKIE } from "@/lib/auth-server";
+import { crossOriginDenial, destroySession, SESSION_COOKIE } from "@/lib/auth-server";
 
 export async function POST(req: NextRequest) {
+  const csrf = crossOriginDenial(req);
+  if (csrf) return csrf;
   const response = NextResponse.json({ ok: true });
   // Clear client-side first, then the server record (cookie value needed).
   // A database outage must still clear the cookie: signing out can never be

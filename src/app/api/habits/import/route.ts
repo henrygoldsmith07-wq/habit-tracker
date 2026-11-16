@@ -4,7 +4,7 @@ import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate } from "@/lib/date";
 import { normaliseSchedule, type HabitSchedule } from "@/lib/schedule";
-import { HABIT_ID, HEX_COLOUR, readJsonBody } from "@/lib/validation";
+import { HABIT_ID, HEX_COLOUR, isSortOrder, readJsonBody } from "@/lib/validation";
 
 /**
  * Bulk import of a validated export bundle. Ids are preserved so restoring a
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
       return json({ error: "target_per_week must be 1-7" }, 400);
     }
     if (typeof h.colour !== "string" || !HEX_COLOUR.test(h.colour)) return json({ error: "colour hex" }, 400);
-    if (typeof h.sort_order !== "number" || !Number.isFinite(h.sort_order)) return json({ error: "sort_order number" }, 400);
+    if (!isSortOrder(h.sort_order)) return json({ error: "sort_order must be a non-negative integer" }, 400);
     if (typeof h.archived !== "boolean") return json({ error: "archived boolean" }, 400);
     if (h.why !== undefined && (typeof h.why !== "string" || h.why.trim().length > 200)) {
       return json({ error: "why at most 200 characters" }, 400);

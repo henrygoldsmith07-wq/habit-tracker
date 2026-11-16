@@ -11,7 +11,7 @@ import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate, localDayOf } from "@/lib/date";
 import { normaliseSchedule } from "@/lib/schedule";
-import { HEX_COLOUR, readJsonBody } from "@/lib/validation";
+import { HEX_COLOUR, isSortOrder, readJsonBody } from "@/lib/validation";
 
 /**
  * Partial update — rename/recolour/retarget and archiving all go through
@@ -74,7 +74,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (typeof body.archived !== "boolean") return json({ error: "archived boolean" }, 400);
     fields.archived = body.archived;
   }
-  if (body.sort_order !== undefined && typeof body.sort_order === "number" && Number.isFinite(body.sort_order)) {
+  if (body.sort_order !== undefined) {
+    if (!isSortOrder(body.sort_order)) return json({ error: "sort_order must be a non-negative integer" }, 400);
     fields.sort_order = body.sort_order;
   }
   if (body.schedule !== undefined) {

@@ -35,9 +35,13 @@ describe("security self-audit", () => {
   });
 
   test("passwords use salted scrypt with constant-time verification", () => {
-    assert.match(authServer, /scryptSync/, "scrypt missing");
-    assert.match(authServer, /timingSafeEqual/, "constant-time comparison missing");
-    assert.match(authServer, /randomBytes\(16\)/, "per-user salt missing");
+    // Match the code, not the comment: a doc line naming randomBytes(16) used
+    // to keep this gate green even if the real constant changed.
+    const code = authServer.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, " ");
+    assert.match(code, /scryptSync/, "scrypt missing");
+    assert.match(code, /timingSafeEqual/, "constant-time comparison missing");
+    assert.match(code, /const SALT_BYTES = 16/, "salt size missing");
+    assert.match(code, /randomBytes\(SALT_BYTES\)/, "per-user salt missing");
   });
 
   test("session tokens are random, stored only as SHA-256, and expire", () => {
@@ -50,6 +54,17 @@ describe("security self-audit", () => {
     assert.match(authServer, /httpOnly: true/);
     assert.match(authServer, /sameSite: "lax"/);
     assert.match(authServer, /secure: process\.env\.NODE_ENV === "production"/);
+  });
+
+  test("display order is bounded before it reaches an integer column", () => {
+    assert.match(read("src/lib/validation.ts"), /export function isSortOrder/);
+    for (const route of [
+      "src/app/api/habits/route.ts",
+      "src/app/api/habits/[id]/route.ts",
+      "src/app/api/habits/import/route.ts",
+    ]) {
+      assert.match(read(route), /isSortOrder\(/, `${route} must bound sort_order`);
+    }
   });
 
   test("every habit/checkin query is scoped by owner — no unscoped access path", () => {
@@ -78,6 +93,19 @@ describe("security self-audit", () => {
       assert.ok(src.includes("requireUser"), `${route} must go through the auth guard`);
       assert.match(src, /if \(denial\) return denial/, `${route} must deny unauthenticated callers`);
     }
+  });
+
+  test("credential endpoints refuse cross-origin requests", () => {
+    // SameSite=Lax stops cookies being sent cross-site, but not a cross-site
+    // form setting a session cookie in its response (login CSRF).
+    for (const route of [
+      "src/app/api/auth/signin/route.ts",
+      "src/app/api/auth/signup/route.ts",
+      "src/app/api/auth/signout/route.ts",
+    ]) {
+      assert.match(read(route), /crossOriginDenial\(req\)/, `${route} needs the Origin guard`);
+    }
+    assert.match(authServer, /export function crossOriginDenial/);
   });
 
   test("credential endpoints are rate limited", () => {

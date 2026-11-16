@@ -171,6 +171,27 @@ export function databaseUnavailable(err: unknown): NextResponse | null {
 }
 
 /**
+ * Same-origin check for mutating routes. Returns a denial to send, or null.
+ *
+ * Credential routes need this too: SameSite=Lax stops cookies being *sent*
+ * cross-site, but does not stop a cross-site form from setting a session
+ * cookie in the response (login CSRF). An absent Origin is allowed so
+ * non-browser clients keep working; a present but malformed or foreign one is
+ * refused rather than throwing a 500.
+ */
+export function crossOriginDenial(req: NextRequest): NextResponse | null {
+  const origin = req.headers.get("origin");
+  if (!origin) return null;
+  try {
+    if (new URL(origin).host === req.headers.get("host")) return null;
+  } catch {
+    // "null" (sandboxed frames, file:// pages) and other malformed values are
+    // not proof of same origin — fall through to the refusal below.
+  }
+  return json({ error: "Cross-origin request refused" }, 403);
+}
+
+/**
  * Route-handler guard. Returns `{ user }` or `{ denial }`. Mutating requests
  * must present a same-origin Origin header when they carry one at all
  * (browsers always do for cross-site fetches) — belt to SameSite=Lax's
@@ -179,21 +200,8 @@ export function databaseUnavailable(err: unknown): NextResponse | null {
 export async function requireUser(
   req: NextRequest,
 ): Promise<{ user: UserRow; denial?: undefined } | { user?: undefined; denial: NextResponse }> {
-  const origin = req.headers.get("origin");
-  if (origin) {
-    let originHost: string;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      // "null" (sandboxed frames, file:// pages) and other malformed values
-      // are not proof of same origin. Refuse them rather than throwing and
-      // turning a guard into an unhandled 500.
-      return { denial: json({ error: "Cross-origin request refused" }, 403) };
-    }
-    if (originHost !== req.headers.get("host")) {
-      return { denial: json({ error: "Cross-origin request refused" }, 403) };
-    }
-  }
+  const csrfDenial = crossOriginDenial(req);
+  if (csrfDenial) return { denial: csrfDenial };
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   let user: UserRow | null;
   try {

@@ -4,7 +4,7 @@ import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate, localDayOf } from "@/lib/date";
 import { normaliseSchedule } from "@/lib/schedule";
-import { HABIT_ID, HEX_COLOUR, readJsonBody } from "@/lib/validation";
+import { HABIT_ID, HEX_COLOUR, isSortOrder, readJsonBody } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   const { user, denial } = await requireUser(req);
@@ -16,6 +16,11 @@ export async function POST(req: NextRequest) {
   const target = body.target_per_week;
   if (!Number.isInteger(target) || (target as number) < 1 || (target as number) > 7) {
     return json({ error: "target_per_week must be 1-7" }, 400);
+  }
+  // An unbounded number reaches an `integer` column and throws a DB 500, so
+  // reject it here with every other field.
+  if (body.sort_order !== undefined && !isSortOrder(body.sort_order)) {
+    return json({ error: "sort_order must be a non-negative integer" }, 400);
   }
   const colour = typeof body.colour === "string" && HEX_COLOUR.test(body.colour) ? body.colour : "#6366f1";
   // The person's own reason, capped at the column's length. Optional and empty
@@ -50,7 +55,7 @@ export async function POST(req: NextRequest) {
     target_per_week: target as number,
     colour,
     why,
-    sort_order: typeof body.sort_order === "number" && Number.isFinite(body.sort_order) ? (body.sort_order as number) : undefined,
+    sort_order: body.sort_order === undefined ? undefined : (body.sort_order as number),
     createdDay,
     schedule,
   });

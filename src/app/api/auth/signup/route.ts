@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  crossOriginDenial,
   databaseUnavailable,
   issueSession,
   json,
@@ -10,6 +11,8 @@ import {
 import { readJsonBody } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
+  const csrf = crossOriginDenial(req);
+  if (csrf) return csrf;
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
   if (rateLimited(ip)) return json({ error: "Too many attempts — try again later" }, 429);
 
