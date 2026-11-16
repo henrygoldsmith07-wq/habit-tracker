@@ -441,6 +441,11 @@ export async function insertHabit(
     createdDay?: string;
     /** Rhythm: when this habit is expected. Never affects target_per_week. */
     schedule?: HabitSchedule;
+    /**
+     * Client-generated id for an idempotent insert. A lost response during
+     * offline replay must not create a second habit with a split history.
+     */
+    clientId?: string;
   },
   client?: Queryable,
 ): Promise<HabitRow> {
@@ -463,7 +468,7 @@ export async function insertHabit(
     const created_at = new Date().toISOString();
     const rhythm = input.schedule ?? DEFAULT_SCHEDULE;
     const row: HabitRow = {
-      id: randomUUID(),
+      id: input.clientId ?? randomUUID(),
       user_id: userId,
       name: input.name,
       target_per_week: input.target_per_week,
@@ -475,31 +480,45 @@ export async function insertHabit(
       ...scheduleToRow(rhythm),
     };
     const createdDay = input.createdDay ?? localDayOf(created_at);
-    await query(
-      `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at,
+    const insertSql = `insert into habits (id, user_id, name, target_per_week, colour, sort_order, archived, why, created_at,
          schedule_kind, schedule_days, interval_days, duration_minutes, target_quantity, unit_label, preferred_time)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-      [
-        row.id,
-        row.user_id,
-        row.name,
-        row.target_per_week,
-        row.colour,
-        row.sort_order,
-        row.archived,
-        row.why ?? "",
-        row.created_at,
-        // Same order as SCHEDULE_COLUMNS above, which is the order
-        // scheduleToRow returns. tests/scheduling-ui.test.ts pins all three
-        // together, so a column added in the wrong place fails loudly.
-        ...Object.values(scheduleToRow(rhythm)),
-      ],
-      tx,
-    );
-    // Every habit has a target from the day it existed, so no historical week is
-    // ever left without a bar to be judged against.
-    await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, tx);
-    return row;
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+       on conflict (id) do nothing returning *`;
+    const values = (id: string) => [
+      id,
+      row.user_id,
+      row.name,
+      row.target_per_week,
+      row.colour,
+      row.sort_order,
+      row.archived,
+      row.why ?? "",
+      row.created_at,
+      // Same order as SCHEDULE_COLUMNS above, which is the order
+      // scheduleToRow returns. tests/scheduling-ui.test.ts pins all three
+      // together, so a column added in the wrong place fails loudly.
+      ...Object.values(scheduleToRow(rhythm)),
+    ];
+    const inserted = await query<HabitRow>(insertSql, values(row.id), tx);
+    if (inserted[0]) {
+      // Every habit has a target from the day it existed, so no historical
+      // week is ever left without a bar to be judged against.
+      await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, tx);
+      return inserted[0];
+    }
+    // The id already exists. A replay of our own insert returns the original
+    // row rather than creating a duplicate with a split check-in history.
+    const holder = await findHabitByIdGlobal(row.id, tx);
+    if (holder && holder.user_id === userId) {
+      await seedHabitTarget(userId, row.id, createdDay, row.target_per_week, tx);
+      return holder;
+    }
+    // An id belonging to another account (e.g. from a shared export) is never
+    // taken over: keep the data under a fresh id for this importer.
+    const freshId = randomUUID();
+    const fresh = await query<HabitRow>(insertSql, values(freshId), tx);
+    await seedHabitTarget(userId, freshId, createdDay, row.target_per_week, tx);
+    return fresh[0] ?? { ...row, id: freshId };
   };
   if (client) return run(client);
   return withTransaction(run);

@@ -497,8 +497,13 @@ export function useHabitData() {
       // replayed on Thursday would appear to have existed all along, quietly
       // inventing two weeks of history it never had.
       const createdDay = todayRef.current;
+      // One id per user action, reused on every retry. If the server commits
+      // but the response is lost, the replayed insert resolves to the same
+      // row instead of creating a duplicate with a split history.
+      const clientId = crypto.randomUUID();
       const payload = {
         name: trimmed,
+        client_id: clientId,
         target_per_week: input.targetPerWeek,
         colour: input.colour,
         sort_order: habits?.length ?? 0,
@@ -516,7 +521,7 @@ export function useHabitData() {
         // insert. Replay needs it to rewrite the check-ins, renames and deletes
         // the user makes against this habit while still offline, which would
         // otherwise all refer to an id the server never assigned.
-        const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const tempId = `temp-${clientId}`;
         enqueue({ kind: "insert_habit", payload: { ...payload, temp_id: tempId } });
         markChanged();
         setQueueSize(readQueue().length);

@@ -56,6 +56,15 @@ describe("security self-audit", () => {
     assert.match(authServer, /secure: process\.env\.NODE_ENV === "production"/);
   });
 
+  test("client-supplied insert ids are validated and honoured", () => {
+    assert.match(read("src/lib/validation.ts"), /export const CLIENT_ID/);
+    const route = read("src/app/api/habits/route.ts");
+    assert.match(route, /CLIENT_ID\.test\(body\.client_id\)/);
+    assert.match(route, /clientId: body\.client_id/);
+    assert.match(read("src/lib/db.ts"), /on conflict \(id\) do nothing returning \*/);
+    assert.match(read("src/lib/data.ts"), /client_id: clientId/);
+  });
+
   test("display order is bounded before it reaches an integer column", () => {
     assert.match(read("src/lib/validation.ts"), /export function isSortOrder/);
     for (const route of [

@@ -4,7 +4,7 @@ import { json, requireUser } from "@/lib/auth-server";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { isValidISODate, localDayOf } from "@/lib/date";
 import { normaliseSchedule } from "@/lib/schedule";
-import { HABIT_ID, HEX_COLOUR, isSortOrder, readJsonBody } from "@/lib/validation";
+import { CLIENT_ID, HABIT_ID, HEX_COLOUR, isSortOrder, readJsonBody } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   const { user, denial } = await requireUser(req);
@@ -21,6 +21,11 @@ export async function POST(req: NextRequest) {
   // reject it here with every other field.
   if (body.sort_order !== undefined && !isSortOrder(body.sort_order)) {
     return json({ error: "sort_order must be a non-negative integer" }, 400);
+  }
+  // A client id makes a retried insert idempotent. It is validated so a
+  // malformed value cannot reach the primary key.
+  if (body.client_id !== undefined && (typeof body.client_id !== "string" || !CLIENT_ID.test(body.client_id))) {
+    return json({ error: "client_id must be a UUID" }, 400);
   }
   const colour = typeof body.colour === "string" && HEX_COLOUR.test(body.colour) ? body.colour : "#6366f1";
   // The person's own reason, capped at the column's length. Optional and empty
@@ -58,6 +63,7 @@ export async function POST(req: NextRequest) {
     sort_order: body.sort_order === undefined ? undefined : (body.sort_order as number),
     createdDay,
     schedule,
+    clientId: body.client_id as string | undefined,
   });
   return NextResponse.json(toClient(habit), { status: 201 });
 }

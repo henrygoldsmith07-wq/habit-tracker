@@ -43,6 +43,38 @@ afterAll(async () => {
   await closeDb();
 });
 
+describe("backend data layer — idempotent insert", () => {
+  it("resolves a retried client id to the same habit", async () => {
+    const user = await seedUser("idempotent@example.com");
+    const clientId = "11111111-2222-4333-8444-555555555555";
+    const first = await insertHabit(user.id, {
+      name: "Read", target_per_week: 3, colour: "#6366f1", clientId,
+    });
+    const retry = await insertHabit(user.id, {
+      name: "Read", target_per_week: 3, colour: "#6366f1", clientId,
+    });
+    expect(retry.id).toBe(first.id);
+    expect(await listHabits(user.id)).toHaveLength(1);
+    // Its first target version was seeded once, not duplicated by the retry.
+    expect(await listHabitTargets(user.id, first.id)).toHaveLength(1);
+  });
+
+  it("does not take over an id owned by another account", async () => {
+    const owner = await seedUser("idempotent-owner@example.com");
+    const other = await seedUser("idempotent-other@example.com");
+    const clientId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const existing = await insertHabit(owner.id, {
+      name: "Owner habit", target_per_week: 3, colour: "#6366f1", clientId,
+    });
+    const fresh = await insertHabit(other.id, {
+      name: "Other habit", target_per_week: 3, colour: "#6366f1", clientId,
+    });
+    expect(fresh.id).not.toBe(existing.id);
+    expect((await listHabits(other.id)).map((h) => h.id)).toEqual([fresh.id]);
+    expect((await listHabits(owner.id)).map((h) => h.id)).toEqual([existing.id]);
+  });
+});
+
 describe("backend data layer — habit ordering", () => {
   async function threeHabits(tag: string) {
     const user = await seedUser(`order-${tag}@example.com`);

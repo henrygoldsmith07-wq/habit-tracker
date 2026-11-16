@@ -13,6 +13,9 @@ export const HEX_COLOUR = /^#[0-9A-Fa-f]{6}$/;
 /** Habit ids: the server mints UUIDs; imports and reorder lists must match. */
 export const HABIT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** Client-generated id used to make an insert idempotent across retries. */
+export const CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Display order is a small non-negative integer, bounded by the DB's `integer` column. */
 export function isSortOrder(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000;
