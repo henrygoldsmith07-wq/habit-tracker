@@ -21,7 +21,8 @@ export function WeekStartSettings({
   onChange,
 }: {
   value: WeekStart;
-  onChange: (next: WeekStart) => void;
+  /** Resolves to whether the change was saved, so the control can report failure. */
+  onChange: (next: WeekStart) => Promise<boolean>;
 }) {
   const labelId = useId();
   const [pending, setPending] = useState(false);
@@ -41,12 +42,16 @@ export function WeekStartSettings({
         id={`${labelId}-select`}
         value={value}
         disabled={pending}
-        onChange={(event) => {
+        onChange={async (event) => {
           const next = toWeekStart(Number(event.target.value));
           setPending(true);
           setError(null);
-          onChange(next);
+          // Await the save: setting pending false in the same tick meant
+          // "Saving…" never appeared, and a failed change (offline or server
+          // error) reverted silently because its result was never inspected.
+          const saved = await onChange(next);
           setPending(false);
+          if (!saved) setError("Could not save that change — your previous setting is back.");
         }}
         className="mt-2 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
       >

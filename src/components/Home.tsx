@@ -159,7 +159,7 @@ export function Home() {
                 <EveningNudgeSettings />
                 <PulseSettings enabled={data.pulseOptIn} onChange={data.setPulseOptIn} />
                 <CategorySettings />
-                <WeekStartSettings value={data.weekStart} onChange={(next) => void data.changeWeekStart(next)} />
+                <WeekStartSettings value={data.weekStart} onChange={data.changeWeekStart} />
               </div>
             ) : null}
             {tab !== "manage" ? (
