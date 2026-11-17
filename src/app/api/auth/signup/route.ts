@@ -21,7 +21,10 @@ export async function POST(req: NextRequest) {
   // an empty object so the normal validation gives a clean 400.
   const body = await readJsonBody(req);
   try {
-    const result = await registerUser(body.email ?? "", body.password ?? "");
+    // Same boundary as sign-in: only strings may reach the validators.
+    const email = typeof body.email === "string" ? body.email : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    const result = await registerUser(email, password);
     // Never distinguish "email already registered" from other validation
     // failures on the public endpoint: that is an account-enumeration oracle.
     // The form already offers a Sign in toggle for returning users.

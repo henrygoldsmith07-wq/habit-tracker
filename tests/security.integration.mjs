@@ -104,6 +104,16 @@ describe("security self-audit", () => {
     }
   });
 
+  test("credential endpoints check body types before calling the auth layer", () => {
+    // readJsonBody only promises unknown values; an unvalidated object would
+    // reach email.trim() and throw an HTML 500.
+    for (const route of ["src/app/api/auth/signin/route.ts", "src/app/api/auth/signup/route.ts"]) {
+      const src = read(route);
+      assert.match(src, /typeof body\.email === "string"/, `${route} must validate email`);
+      assert.match(src, /typeof body\.password === "string"/, `${route} must validate password`);
+    }
+  });
+
   test("credential endpoints refuse cross-origin requests", () => {
     // SameSite=Lax stops cookies being sent cross-site, but not a cross-site
     // form setting a session cookie in its response (login CSRF).

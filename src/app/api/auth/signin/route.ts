@@ -23,7 +23,11 @@ export async function POST(req: NextRequest) {
   // reduces null/arrays/non-objects to {} so validation answers with a 400.
   const body = await readJsonBody(req);
   try {
-    const user = await authenticate(body.email ?? "", body.password ?? "");
+    // readJsonBody only promises unknown values: a JSON number or object here
+    // would otherwise reach authenticate's email.trim() and throw a 500.
+    const email = typeof body.email === "string" ? body.email : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    const user = await authenticate(email, password);
     if (!user) return json({ error: "Invalid email or password" }, 401);
 
     const { token, maxAge } = await issueSession(user.id);
