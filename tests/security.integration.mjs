@@ -117,6 +117,15 @@ describe("security self-audit", () => {
     assert.match(authServer, /export function crossOriginDenial/);
   });
 
+  test("signup does not reveal whether an email is registered", () => {
+    const src = read("src/app/api/auth/signup/route.ts");
+    assert.match(src, /Could not create account with those details/);
+    assert.ok(
+      !/result\.error \?\?/.test(src),
+      "the public response must not echo the internal duplicate-email error",
+    );
+  });
+
   test("credential endpoints are rate limited on a proxy-derived key", () => {
     assert.match(read("src/lib/validation.ts"), /export function clientIp/);
     for (const route of ["src/app/api/auth/signin/route.ts", "src/app/api/auth/signup/route.ts"]) {

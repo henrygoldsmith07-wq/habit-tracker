@@ -22,7 +22,10 @@ export async function POST(req: NextRequest) {
   const body = await readJsonBody(req);
   try {
     const result = await registerUser(body.email ?? "", body.password ?? "");
-    if (result.error || !result.user) return json({ error: result.error ?? "Signup failed" }, 400);
+    // Never distinguish "email already registered" from other validation
+    // failures on the public endpoint: that is an account-enumeration oracle.
+    // The form already offers a Sign in toggle for returning users.
+    if (result.error || !result.user) return json({ error: "Could not create account with those details" }, 400);
 
     const { token, maxAge } = await issueSession(result.user.id);
     const response = NextResponse.json({ user: { id: result.user.id, email: result.user.email } });
