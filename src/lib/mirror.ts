@@ -33,6 +33,7 @@
 import type { DbCheckin, DbHabit } from "./types";
 import { CACHE_KEY, DATA_CHANGED_KEY, QUEUE_KEY } from "./storage";
 import { CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "./categoryStore";
+import { EARLY_WEEKS_SEEN_KEY, ONBOARDING_SEEN_KEY } from "./firstRun";
 import { REVIEW_SEEN_KEY } from "./weekReview";
 import { WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY } from "./weeklyFocus";
 
@@ -64,6 +65,8 @@ export const LOCAL_KEYS = [
   WEEKLY_FOCUS_PLAN_KEY,
   WEEKLY_FOCUS_WEEK_KEY,
   REVIEW_SEEN_KEY,
+  ONBOARDING_SEEN_KEY,
+  EARLY_WEEKS_SEEN_KEY,
 ] as const;
 
 /** The slice of storage this module needs, so tests can pass a fake. */

@@ -14,6 +14,7 @@ import {
 import { CACHE_KEY, QUEUE_KEY } from "../src/lib/storage";
 import { CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "../src/lib/categoryStore";
 import { REVIEW_SEEN_KEY } from "../src/lib/weekReview";
+import { EARLY_WEEKS_SEEN_KEY, ONBOARDING_SEEN_KEY } from "../src/lib/firstRun";
 import { WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY } from "../src/lib/weeklyFocus";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
@@ -167,12 +168,12 @@ describe("the local footprint", () => {
     // A second account on the same device must not inherit a week plan or a
     // dismissal that suppresses its own week-in-review.
     const storage = fakeStorage();
-    for (const key of [WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY, REVIEW_SEEN_KEY]) {
+    for (const key of [WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY, REVIEW_SEEN_KEY, ONBOARDING_SEEN_KEY, EARLY_WEEKS_SEEN_KEY]) {
       storage.store.set(key, "1");
       expect(LOCAL_KEYS).toContain(key);
     }
     clearLocalFootprint(storage);
-    for (const key of [WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY, REVIEW_SEEN_KEY]) {
+    for (const key of [WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY, REVIEW_SEEN_KEY, ONBOARDING_SEEN_KEY, EARLY_WEEKS_SEEN_KEY]) {
       expect(storage.store.has(key)).toBe(false);
     }
   });

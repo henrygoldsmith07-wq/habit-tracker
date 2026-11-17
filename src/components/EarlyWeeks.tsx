@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { EARLY_WEEKS_SEEN_KEY } from "@/lib/firstRun";
 
 /**
  * The first-few-weeks primer.
@@ -17,9 +18,6 @@ import { useSyncExternalStore } from "react";
  * It never shows once any habit has enough history for the ledger to speak for
  * itself — the primer yields to the real thing rather than competing with it.
  */
-
-/** Local only. A one-time explainer is not worth a server round-trip. */
-const SEEN_KEY = "habit-early-weeks-v1";
 
 // Read through useSyncExternalStore rather than copied into state on mount, the
 // same pattern Onboarding uses: no setState-in-effect, correct SSR (the server
@@ -38,7 +36,7 @@ function subscribe(listener: () => void): () => void {
 
 function hasSeen(): boolean {
   try {
-    return localStorage.getItem(SEEN_KEY) === "1";
+    return localStorage.getItem(EARLY_WEEKS_SEEN_KEY) === "1";
   } catch {
     return false;
   }
@@ -50,7 +48,7 @@ function hasSeenOnServer(): boolean {
 
 function markSeen(): void {
   try {
-    localStorage.setItem(SEEN_KEY, "1");
+    localStorage.setItem(EARLY_WEEKS_SEEN_KEY, "1");
   } catch {
     /* nothing to do */
   }

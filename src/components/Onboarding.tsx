@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { ONBOARDING_SEEN_KEY } from "@/lib/firstRun";
 
 /**
  * First run only, and only for an account with no habits yet.
@@ -14,9 +15,6 @@ import { useSyncExternalStore } from "react";
  * There is no tutorial, no carousel, and no modal to dismiss before use. The
  * fastest useful path is: understand the premise, add one habit, check in.
  */
-
-/** Local only. This is a one-time prompt, not something worth a server round-trip. */
-const SEEN_KEY = "habit-onboarded-v1";
 
 /**
  * localStorage is external mutable state, so it is read through
@@ -39,7 +37,7 @@ function subscribe(listener: () => void): () => void {
 
 function hasSeen(): boolean {
   try {
-    return localStorage.getItem(SEEN_KEY) === "1";
+    return localStorage.getItem(ONBOARDING_SEEN_KEY) === "1";
   } catch {
     // Blocked storage: show it every visit rather than never. Annoying is
     // better than a first-run experience nobody ever sees.
@@ -54,7 +52,7 @@ function hasSeenOnServer(): boolean {
 
 function markSeen(): void {
   try {
-    localStorage.setItem(SEEN_KEY, "1");
+    localStorage.setItem(ONBOARDING_SEEN_KEY, "1");
   } catch {
     /* nothing to do */
   }
@@ -114,7 +112,7 @@ export function Onboarding({ onDismiss }: { onDismiss: () => void }) {
  */
 export function resetOnboarding(): void {
   try {
-    localStorage.removeItem(SEEN_KEY);
+    localStorage.removeItem(ONBOARDING_SEEN_KEY);
   } catch {
     /* nothing to do */
   }
