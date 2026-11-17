@@ -54,3 +54,15 @@ export async function readJsonBody(req: NextRequest): Promise<Record<string, unk
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
   return parsed as Record<string, unknown>;
 }
+
+/**
+ * The rate-limiter key. A trusted proxy appends the real client as the final
+ * hop, so use that rather than the first (client-supplied) value. A single hop
+ * is the common case on platforms that set the header themselves.
+ */
+export function clientIp(headers: Pick<Headers, "get">): string {
+  const forwarded = headers.get("x-forwarded-for");
+  if (!forwarded) return "local";
+  const hops = forwarded.split(",").map((hop) => hop.trim()).filter(Boolean);
+  return hops[hops.length - 1] ?? "local";
+}

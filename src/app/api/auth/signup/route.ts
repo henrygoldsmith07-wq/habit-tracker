@@ -8,12 +8,12 @@ import {
   registerUser,
   setSessionCookie,
 } from "@/lib/auth-server";
-import { readJsonBody } from "@/lib/validation";
+import { clientIp, readJsonBody } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   const csrf = crossOriginDenial(req);
   if (csrf) return csrf;
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  const ip = clientIp(req.headers);
   if (rateLimited(ip)) return json({ error: "Too many attempts — try again later" }, 429);
 
   // Same boundary as sign-in: req.json() resolves to null for a literal null

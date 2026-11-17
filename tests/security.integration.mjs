@@ -117,9 +117,13 @@ describe("security self-audit", () => {
     assert.match(authServer, /export function crossOriginDenial/);
   });
 
-  test("credential endpoints are rate limited", () => {
+  test("credential endpoints are rate limited on a proxy-derived key", () => {
+    assert.match(read("src/lib/validation.ts"), /export function clientIp/);
     for (const route of ["src/app/api/auth/signin/route.ts", "src/app/api/auth/signup/route.ts"]) {
-      assert.match(read(route), /rateLimited/, `${route} needs throttling`);
+      const src = read(route);
+      assert.match(src, /rateLimited/, `${route} needs throttling`);
+      assert.match(src, /clientIp\(req\.headers\)/, `${route} must use the shared key helper`);
+      assert.ok(!/x-forwarded-for.*\[0\]/.test(src), `${route} must not trust the client-supplied hop`);
     }
   });
 

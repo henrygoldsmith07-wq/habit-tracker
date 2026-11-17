@@ -8,14 +8,14 @@ import {
   rateLimited,
   setSessionCookie,
 } from "@/lib/auth-server";
-import { readJsonBody } from "@/lib/validation";
+import { clientIp, readJsonBody } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   // Same guard as the data routes: a cross-site form must not be able to log
   // the victim into an account the attacker controls.
   const csrf = crossOriginDenial(req);
   if (csrf) return csrf;
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  const ip = clientIp(req.headers);
   if (rateLimited(ip)) return json({ error: "Too many attempts — try again later" }, 429);
 
   // A literal `null` body resolves from req.json(), so the old cast handed null

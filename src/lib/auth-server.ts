@@ -228,11 +228,11 @@ export async function requireUser(
  *    instances) each instance keeps its own counters and the effective limit
  *    is N times the configured one. Enforce this at the edge/proxy if the
  *    instance count is unbounded.
- *  - The key comes from `x-forwarded-for`, which a client can forge. Rotating
- *    that header yields a fresh counter, so this raises the cost of a
- *    credential-stuffing run but is not a hard block against a motivated
- *    attacker. It also means the counters below are only as trustworthy as
- *    the proxy in front of the app.
+ *  - The key comes from `x-forwarded-for`. `clientIp` takes the last hop,
+ *    which a trusted reverse proxy appends and the client cannot rewrite;
+ *    behind a proxy this keeps one counter per real visitor. On a direct
+ *    deployment with no proxy the header is still forgeable, so this raises
+ *    the cost of a credential-stuffing run rather than hard-blocking it.
  *
  * It is on by default with no configuration, and the alternative — no limiter
  * at all — is strictly worse. A durable store (Postgres/Redis) is the fix if

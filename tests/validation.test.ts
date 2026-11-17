@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NextRequest } from "next/server";
-import { CLIENT_ID, HABIT_ID, HEX_COLOUR, newClientId, readJsonBody } from "../src/lib/validation";
+import { CLIENT_ID, HABIT_ID, HEX_COLOUR, clientIp, newClientId, readJsonBody } from "../src/lib/validation";
 
 /**
  * Route input guards. The bug these pin: `req.json()` resolves (not rejects)
@@ -29,6 +29,25 @@ describe("route body reading", () => {
   it("degrades malformed JSON to an empty object", async () => {
     const bad = { json: async () => Promise.reject(new Error("bad json")) } as unknown as NextRequest;
     await expect(readJsonBody(bad)).resolves.toEqual({});
+  });
+});
+
+describe("rate limiter key", () => {
+  const headers = (forwarded?: string) => ({
+    get: (name: string) => (name === "x-forwarded-for" ? (forwarded ?? null) : null),
+  });
+
+  it("uses the proxy-appended hop, not the client-supplied one", () => {
+    // A client can rewrite the first element; a trusted proxy appends the
+    // real address last. Rotating the first element must not mint a counter.
+    expect(clientIp(headers("1.2.3.4, 203.0.113.9"))).toBe("203.0.113.9");
+    expect(clientIp(headers("9.9.9.9, 203.0.113.9"))).toBe("203.0.113.9");
+  });
+
+  it("handles a single hop and a missing header", () => {
+    expect(clientIp(headers("203.0.113.9"))).toBe("203.0.113.9");
+    expect(clientIp(headers())).toBe("local");
+    expect(clientIp(headers(" , "))).toBe("local");
   });
 });
 
