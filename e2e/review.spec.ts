@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addHabitViaUi, checkInTab, gotoApp, signUp } from "./helpers";
+import { addHabitViaUi, checkInTab, gotoApp, settleAnimations, signUp } from "./helpers";
 
 /**
  * The week in review closes the week that just ended. Seeding it end-to-end
@@ -153,6 +153,9 @@ test.describe("the week in review", () => {
     await page.reload();
     await gotoApp(page);
     await expect(reviewRegion(page)).toBeVisible({ timeout: 15_000 });
+    // The panel fades in; axe blends ancestor opacity into its colour maths,
+    // so scan the settled state rather than a frame mid-fade.
+    await settleAnimations(page);
 
     const { AxeBuilder } = await import("@axe-core/playwright");
     const results = await new AxeBuilder({ page }).analyze();

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { addHabitViaUi, checkInTab, gotoApp, signUp } from "./helpers";
+import { addHabitViaUi, checkInTab, gotoApp, settleAnimations, signUp } from "./helpers";
 
 /**
  * Accessibility scans. The public sign-in screen runs in every browser
@@ -9,6 +9,7 @@ import { addHabitViaUi, checkInTab, gotoApp, signUp } from "./helpers";
 test.describe("accessibility", () => {
   test("sign-in screen has no serious or critical axe violations", async ({ page }) => {
     await page.goto("/");
+    await settleAnimations(page);
     const results = await new AxeBuilder({ page }).analyze();
     const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     const summary = blocking.map((v) => `${v.id}(${v.impact}): ${v.nodes.length} node(s)`).join("\n");
@@ -41,6 +42,7 @@ test.describe("accessibility", () => {
 
     await page.getByRole("button", { name: /Correct the week of .* for Read 20 pages/ }).last().click();
     await expect(page.getByRole("group", { name: /Correct days in the week of/ })).toBeVisible();
+    await settleAnimations(page);
 
     const results = await new AxeBuilder({ page }).analyze();
     const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");

@@ -114,3 +114,20 @@ export function checkInTab(page: Page) {
 export function manageTab(page: Page) {
   return page.getByRole("button", { name: "Manage habits & settings" });
 }
+
+/**
+ * Wait until every finite CSS animation and transition on the page has
+ * finished before an axe scan. axe multiplies an element's colour by its
+ * ancestors' computed opacity, so sampling an entrance fade mid-flight reports
+ * a contrast failure for colours that pass at rest. Infinite animations
+ * (spinners) are ignored.
+ */
+export async function settleAnimations(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    const finite = document
+      .getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
+  });
+}
