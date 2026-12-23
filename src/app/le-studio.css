@@ -40,12 +40,12 @@
      enough to clear WCAG AA (4.5:1) against the hardest case — their own soft
      tint — which also leaves them legible on white and able to carry white
      text when filled. The dark-mode values already clear AA on --surface. */
-  --success: #197e46;
+  --success: #17753f;
   --success-soft: #e4f5ec;
   --speak: #2a62d2;
   --on-speak: #ffffff;
   --speak-soft: #e6eefb;
-  --review: #a55a12;
+  --review: #9c5410;
   --review-soft: #fbeedd;
   --danger: #b3403f;
   --danger-soft: #fbe9e9;

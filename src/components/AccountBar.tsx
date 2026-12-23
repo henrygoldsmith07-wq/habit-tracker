@@ -41,7 +41,7 @@ export function AccountBar() {
       >
         Sign out
       </button>
-      <button type="button" onClick={() => void handleDelete()} disabled={busy} className="rounded-lg border border-danger bg-dangersoft px-2 py-1 text-danger hover:opacity-80 disabled:opacity-50">
+      <button type="button" onClick={() => void handleDelete()} disabled={busy} className="rounded-lg border border-danger bg-dangersoft px-2 py-1 text-danger transition-colors hover:bg-danger hover:text-onaccent disabled:opacity-50">
         {busy ? "Deleting…" : "Delete account"}
       </button>
       {status ? (

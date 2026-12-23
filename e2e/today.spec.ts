@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addHabitViaUi, checkInTab, gotoApp, signUp } from "./helpers";
+import { addHabitViaUi, checkInTab, gotoApp, settleAnimations, signUp } from "./helpers";
 
 test.describe("authenticated Check-in tab", () => {
   test("signing up lands on the app and lists a habit end to end", async ({ page }) => {
@@ -58,6 +58,7 @@ test.describe("authenticated Check-in tab", () => {
     await signUp(page);
     await gotoApp(page);
     await addHabitViaUi(page, "Read 20 pages");
+    await settleAnimations(page);
     const { AxeBuilder } = await import("@axe-core/playwright");
     const results = await new AxeBuilder({ page }).analyze();
     const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
@@ -73,6 +74,7 @@ test.describe("authenticated Check-in tab", () => {
     // Check-in tab will show the early-weeks primer over them.
     await addHabitViaUi(page, "Read 20 pages");
     await addHabitViaUi(page, "Walk 15 minutes");
+    await settleAnimations(page);
     const { AxeBuilder } = await import("@axe-core/playwright");
     const results = await new AxeBuilder({ page }).analyze();
     const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
@@ -92,6 +94,23 @@ test.describe("authenticated Check-in tab", () => {
     await gotoApp(page);
     await checkInTab(page).click();
     await expect(page.getByRole("region", { name: "This week's shape" })).toBeVisible();
+    await settleAnimations(page);
+    const { AxeBuilder } = await import("@axe-core/playwright");
+    const results = await new AxeBuilder({ page }).analyze();
+    const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    const summary = blocking.map((v) => `${v.id}(${v.impact}): ${v.nodes.length} node(s)`).join("\n");
+    expect(blocking, summary).toEqual([]);
+  });
+
+  test("destructive controls keep AA contrast while hovered", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "a11y scanned once per suite");
+    await signUp(page);
+    await gotoApp(page);
+    await addHabitViaUi(page, "Read 20 pages");
+    // Hover is a real state: dimming the whole control with opacity drops the
+    // label below AA even though the resting colours pass.
+    await page.getByRole("button", { name: "Delete account" }).hover();
+    await settleAnimations(page);
     const { AxeBuilder } = await import("@axe-core/playwright");
     const results = await new AxeBuilder({ page }).analyze();
     const blocking = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");

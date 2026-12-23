@@ -146,7 +146,7 @@ export function HistoryTable({
                               )
                             }
                             className={`inline-flex w-full items-center justify-end gap-1.5 rounded-md px-1 py-1 text-right transition-colors ${
-                              selected ? "ring-1 ring-success ring-offset-1 ring-offset-surface" : "hover:opacity-80"
+                              selected ? "ring-1 ring-success ring-offset-1 ring-offset-surface" : "hover:bg-surface2"
                             }`}
                             aria-label={`Correct the week of ${monthDayLabel(week.weekStart)} for ${view.name}: ${week.count} of ${bar} logged, ${markerLabel}`}
                           >

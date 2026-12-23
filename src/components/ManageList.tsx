@@ -178,9 +178,9 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
           </h2>
           <ul className="space-y-2">
             {archived.map((view) => (
-              <li key={view.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 opacity-70">
+              <li key={view.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-sm">{view.name}</span>
+                <span className="min-w-0 flex-1 truncate text-sm text-ink3">{view.name}</span>
                 <button
                   type="button"
                   onClick={() => void setArchived(view.id, false)}
@@ -197,7 +197,7 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                     }
                   }}
                   aria-label={`Delete ${view.name}`}
-                  className="rounded-lg px-3 py-1.5 text-sm text-danger hover:opacity-80"
+                  className="rounded-lg px-3 py-1.5 text-sm text-danger transition-colors hover:bg-danger hover:text-onaccent"
                 >
                   Delete
                 </button>
