@@ -128,7 +128,7 @@ export function HabitTimeline({ view, today, weekStart }: HabitTimelineProps) {
 
       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.7rem] text-ink3" aria-label="Timeline legend">
         <Legend swatch="bg-success" label="Checked in" />
-        <Legend swatch="bg-surface-2 border border-line" label="Not checked in" />
+        <Legend swatch="bg-surface2 border border-line" label="Not checked in" />
         <Legend swatch="border border-dashed border-ink3" label="Paused" />
       </ul>
 
@@ -155,11 +155,11 @@ function cellClass(state: DayState): string {
     case "done":
       return "bg-success";
     case "empty":
-      return "bg-surface-2 border border-line";
+      return "bg-surface2 border border-line";
     case "paused":
       return "border border-dashed border-ink3";
     case "future":
-      return "bg-surface-2 opacity-40";
+      return "bg-surface2 opacity-40";
     case "before":
       return "bg-transparent opacity-30";
   }

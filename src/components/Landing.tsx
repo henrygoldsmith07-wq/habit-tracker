@@ -57,7 +57,7 @@ function ExampleWeek() {
         <h2 id="landing-example" className="text-xs font-medium uppercase tracking-wide text-ink3">
           What a week looks like
         </h2>
-        <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[0.65rem] font-semibold text-ink3">
+        <span className="rounded-full border border-line bg-surface2 px-2 py-0.5 text-[0.65rem] font-semibold text-ink3">
           Example
         </span>
       </div>
