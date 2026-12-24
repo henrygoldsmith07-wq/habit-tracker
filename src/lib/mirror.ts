@@ -36,6 +36,8 @@ import { CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "./categoryStore";
 import { EARLY_WEEKS_SEEN_KEY, ONBOARDING_SEEN_KEY } from "./firstRun";
 import { REVIEW_SEEN_KEY } from "./weekReview";
 import { WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY } from "./weeklyFocus";
+import { EVENING_NUDGE_KEY } from "./nudge";
+import { HABIT_REMINDER_KEY } from "./reminder";
 
 /** Shared with Pulse's `HABIT_STORAGE_KEY`. Change both or neither. */
 export const HABIT_STORAGE_KEY = "habit-tracker-state-v1";
@@ -67,6 +69,11 @@ export const LOCAL_KEYS = [
   REVIEW_SEEN_KEY,
   ONBOARDING_SEEN_KEY,
   EARLY_WEEKS_SEEN_KEY,
+  // The evening nudge is an opt-in like any other: the next account on this
+  // browser must not inherit it. Per-habit reminder flags live under dynamic
+  // keys (`habit-tracker-reminder:<id>`) and are swept by prefix in
+  // clearLocalFootprint.
+  EVENING_NUDGE_KEY,
 ] as const;
 
 /** The slice of storage this module needs, so tests can pass a fake. */
@@ -74,6 +81,9 @@ export interface MirrorStorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
+  /** Optional enumeration, so prefix-scoped keys (per-habit reminders) can be swept. */
+  readonly length?: number;
+  key?(index: number): string | null;
 }
 
 function resolveStorage(explicit?: MirrorStorageLike): MirrorStorageLike | null {
@@ -199,5 +209,19 @@ export function clearLocalFootprint(explicit?: MirrorStorageLike): void {
     } catch {
       // Blocked removal cannot be forced; the flag gate still holds.
     }
+  }
+  // Per-habit reminder flags are stored under `habit-tracker-reminder:<id>`,
+  // so they cannot be listed in LOCAL_KEYS; sweep every key with the prefix.
+  try {
+    if (typeof storage.length === "number" && typeof storage.key === "function") {
+      const reminderKeys: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key !== null && key.startsWith(`${HABIT_REMINDER_KEY}:`)) reminderKeys.push(key);
+      }
+      for (const key of reminderKeys) storage.removeItem(key);
+    }
+  } catch {
+    // Blocked enumeration cannot be forced; the flag gate still holds.
   }
 }
