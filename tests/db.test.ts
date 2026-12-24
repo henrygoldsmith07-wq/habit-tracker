@@ -333,6 +333,49 @@ describe("backend data layer — the target history a habit keeps", () => {
     const habit = await insertHabit(owner.id, { name: "Read", target_per_week: 3, colour: "#6366f1" });
     expect(await listHabitTargets(stranger.id, habit.id)).toEqual([]);
   });
+
+  it("re-importing a backup restores its target history instead of overwriting the creation-day bar", async () => {
+    // A goal change today never rewrites yesterday. Restoring a backup must
+    // keep that promise: the bundle carries the habit's full version history,
+    // so merging it into an account that already has the habit must leave
+    // every version exactly as the bundle recorded it.
+    const user = await seedUser("jules@example.com");
+    const created = await insertHabit(user.id, {
+      name: "Read",
+      target_per_week: 3,
+      colour: "#6366f1",
+      createdDay: "2025-06-01",
+    });
+    await updateHabit(user.id, created.id, { target_per_week: 5 }, { effectiveDay: "2025-09-01" });
+    expect(await listHabitTargets(user.id, created.id)).toMatchObject([
+      { effective_from: "2025-06-01", target_per_week: 3 },
+      { effective_from: "2025-09-01", target_per_week: 5 },
+    ]);
+
+    // The same habit as an export bundle: current target 5, with the history
+    // that explains how it got there.
+    await upsertImportedHabit(user.id, {
+      id: created.id,
+      name: "Read",
+      target_per_week: 5,
+      colour: "#6366f1",
+      sort_order: 0,
+      archived: false,
+      why: "",
+      created_at: "2025-06-01T09:00:00.000Z",
+      targets: [
+        { effectiveFrom: "2025-06-01", targetPerWeek: 3 },
+        { effectiveFrom: "2025-09-01", targetPerWeek: 5 },
+      ],
+      pauses: [],
+    });
+
+    // June's weeks were scored against 3 and must stay that way.
+    expect(await listHabitTargets(user.id, created.id)).toMatchObject([
+      { effective_from: "2025-06-01", target_per_week: 3 },
+      { effective_from: "2025-09-01", target_per_week: 5 },
+    ]);
+  });
 });
 
 describe("backend data layer — week start preference", () => {

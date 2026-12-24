@@ -731,9 +731,13 @@ async function restoreTargetHistory(
   client?: Queryable,
 ): Promise<void> {
   const createdDay = localDayOf(row.created_at);
+  // The bundle's versions are the record of what each past week was kept
+  // against, so they win over anything already on the row: the own-row merge
+  // above records the current target from the creation day, and a plain
+  // do-nothing seed would leave that write standing over the original bar.
   for (const version of row.targets ?? []) {
     if (typeof version?.effectiveFrom !== "string") continue;
-    await seedHabitTarget(userId, habitId, version.effectiveFrom, version.targetPerWeek, client);
+    await upsertHabitTarget(userId, habitId, version.effectiveFrom, version.targetPerWeek, client);
   }
   // Always guarantee at least one version, even for a v1 export that predates
   // target history.
