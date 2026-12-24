@@ -126,7 +126,7 @@ export function CheckinNoteEditor({ habitName, day, today, value, note, onSave }
           aria-live="polite"
           className={`text-xs ${flash && !flash.ok ? "text-danger" : "text-ink3"}`}
         >
-          {flash ? flash.text : `Optional. Saving marks ${dayWord} done.`}
+          {flash ? flash.text : `Saving marks ${dayWord} done.`}
         </span>
       </div>
     </div>

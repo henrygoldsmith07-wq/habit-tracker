@@ -71,15 +71,12 @@ export function WeeklyFocus({ views, today, weekStart }: { views: readonly Habit
     });
   };
 
-  const anyPicks = views.some((v) => (plan[v.id] ?? []).length > 0);
-
   return (
     <section aria-label="This week's shape" className="rounded-xl border border-line bg-surface p-5">
       <p className="text-xs font-semibold uppercase tracking-wide text-ink3">This week&apos;s shape</p>
       <h2 className="mt-1 text-lg font-semibold">If everything goes well</h2>
       <p className="mt-1 max-w-xl text-sm text-ink2">
-        Tap the days you&apos;d like each habit to land on — a sketch, never a promise. Nothing here is
-        scored, and it all expires with the week.
+        Tap the days you&apos;d like each habit to land on. Nothing is scored; picks expire with the week.
       </p>
 
       <ul className="mt-4 space-y-3">
@@ -138,9 +135,6 @@ export function WeeklyFocus({ views, today, weekStart }: { views: readonly Habit
         >
           Seed from last week&apos;s actual days
         </button>
-        <span className="text-xs text-ink3">
-          {anyPicks ? "Edits stay on this device and vanish with the week." : "Only habits with no picks are seeded."}
-        </span>
       </div>
     </section>
   );

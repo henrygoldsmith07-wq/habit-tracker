@@ -85,10 +85,10 @@ export function HabitDetail({
             </h3>
             <p className="mt-1 text-base">{reading.now}</p>
             <p className="mt-1 text-sm text-ink2">
-              Goal {view.targetPerWeek} a week.{" "}
+              Goal {view.targetPerWeek} a week.
               {adaptive.state === "steady"
-                ? "This is your usual pace."
-                : `Working at ${adaptive.floor} a week for now — the goal above is unchanged.`}
+                ? ""
+                : ` Working at ${adaptive.floor} a week for now — the goal above is unchanged.`}
             </p>
             {/* The rhythm is the person's own stated plan, shown next to the goal
                 so the difference between "when" and "how much" is never ambiguous. */}

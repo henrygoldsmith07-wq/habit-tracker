@@ -29,13 +29,10 @@ export function ResilienceSummary({ views }: { views: readonly HabitView[] }) {
             Consistency that survives real life
           </h2>
           <p className="mt-1 max-w-xl text-sm text-ink2">
-            A check-in keeps a difficult week alive, and coming back after an empty one counts just as much. This is a
-            record of continuity, not another streak to protect.
+            A check-in keeps a difficult week alive; coming back after an empty one counts too.
           </p>
         </div>
-        <span className="shrink-0 rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-success">
-          Last 8 completed weeks
-        </span>
+        <span className="shrink-0 text-xs text-ink3">Last 8 completed weeks</span>
       </div>
 
       <ul className="mt-4 grid gap-2 sm:grid-cols-2">

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { HabitForm } from "./HabitForm";
-import { CategoryBadge } from "./CategorySettings";
+import { CategoryLabel } from "./CategorySettings";
 import { MAX_ACTIVE_HABITS } from "@/lib/limits";
 import { scrollBehavior } from "@/lib/theme";
 import type { HabitInput, HabitView } from "@/lib/data";
@@ -115,16 +115,26 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                 key={view.id}
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface px-4 py-3"
               >
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
-                {/* Name and stats stack, so the name keeps its width on a narrow
-                    phone instead of being squeezed to nothing by its siblings. */}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{view.name}</div>
-                  <div className="text-xs text-ink3">
-                    {view.targetPerWeek}d/wk · {view.weekStreak} wk record
-                  </div>
-                </div>
-                <CategoryBadge name={view.name} />
+                {/* The whole name-and-stats area is the edit target: one row,
+                    one primary action, with a hover state — not a small Edit
+                    button repeated on every row. */}
+                <button
+                  type="button"
+                  onClick={() => setEditingId(view.id)}
+                  aria-label={`Edit ${view.name}`}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-surface2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                >
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
+                  {/* Name and stats stack, so the name keeps its width on a narrow
+                      phone instead of being squeezed to nothing by its siblings. */}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{view.name}</span>
+                    <span className="block text-xs text-ink3">
+                      {view.targetPerWeek}d/wk · {view.weekStreak} wk record
+                    </span>
+                  </span>
+                </button>
+                <CategoryLabel name={view.name} />
                 {/* Reorder controls. Buttons rather than drag-and-drop: with a
                     cap of five habits the swap is two taps, works on touch and
                     keyboard, and needs no pointer emulation. The first and last
@@ -151,14 +161,6 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
                 </span>
                 <button
                   type="button"
-                  onClick={() => setEditingId(view.id)}
-                  aria-label={`Edit ${view.name}`}
-                  className="rounded-lg px-3 py-1.5 text-sm text-ink2 hover:text-ink"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
                   onClick={() => void setArchived(view.id, true)}
                   aria-label={`Archive ${view.name}`}
                   className="rounded-lg px-3 py-1.5 text-sm text-ink3 hover:text-ink"
@@ -179,15 +181,15 @@ export function ManageList({ active, archived, addHabit, updateHabit, setArchive
           <ul className="space-y-2">
             {archived.map((view) => (
               <li key={view.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-sm text-ink3">{view.name}</span>
                 <button
                   type="button"
                   onClick={() => void setArchived(view.id, false)}
                   aria-label={`Restore ${view.name}`}
-                  className="rounded-lg px-3 py-1.5 text-sm text-ink2 hover:text-ink"
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-surface2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 >
-                  Restore
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: view.colour }} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-sm text-ink3">{view.name}</span>
+                  <span className="shrink-0 text-xs text-ink3">Restore</span>
                 </button>
                 <button
                   type="button"

@@ -131,10 +131,6 @@ export function HabitTimeline({ view, today, weekStart }: HabitTimelineProps) {
         <Legend swatch="bg-surface2 border border-line" label="Not checked in" />
         <Legend swatch="border border-dashed border-ink3" label="Paused" />
       </ul>
-
-      <p className="mt-1 text-[0.7rem] text-ink3">
-        A sense of shape over time — nothing here is scored. A gap is just a gap; a pause is on purpose.
-      </p>
     </div>
   );
 }

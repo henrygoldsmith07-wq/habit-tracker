@@ -117,8 +117,7 @@ function ExampleWeek() {
       </div>
 
       <p className="text-xs text-ink3">
-        Every line above is the kind of thing Habit writes from your own log. It never shows a streak you could break, a
-        grade, or a nag — the point is to keep a habit alive through real life, not to keep a streak alive.
+        Every line above is what Habit writes from your own log — no streak to break, no grade, no nag.
       </p>
     </section>
   );
