@@ -140,6 +140,23 @@ describe("derived views", () => {
     expect(view!.targetPerWeek).toBe(3);
   });
 
+  it("keeps the weekly streak across a paused week instead of counting it as a miss", () => {
+    const days = [
+      ...weekDays("2025-08-10", [0, 1, 2]),
+      ...weekDays("2025-08-17", [0, 1, 2]),
+      ...weekDays("2025-08-24", [0, 1, 2]),
+      // 2025-08-31 was paused: archived for a week, then restored.
+      ...weekDays("2025-09-07", [0, 1]),
+    ];
+    const [view] = derive({
+      checkins: new Map([["h1", new Set(days)]]),
+      pauseRows: { h1: [{ startDay: "2025-08-31", endDay: "2025-09-06" }] },
+    });
+    // Three met weeks before the pause, and the current week is still open.
+    expect(view!.weekStreak).toBe(3);
+    expect(view!.bestWeekStreak).toBe(3);
+  });
+
   it("carries insights and the three-tier reading on every view", () => {
     const [view] = withDays([...weekDays("2025-09-07", [0, 1])]);
     expect(Array.isArray(view!.insights)).toBe(true);

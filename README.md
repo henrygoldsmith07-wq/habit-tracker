@@ -132,7 +132,8 @@ cheap; the schedule is the source of truth.
 Archiving a habit opens an interval in `habit_pauses`; restoring closes it.
 Weeks inside one are **excluded**, not counted as zeros — an intentional eight
 week break does not produce an eight week "failure gap", a comeback nobody owed,
-or an adaptive floor recovered from weeks you were not trying. A week is
+a broken weekly streak, or an adaptive floor recovered from weeks you were not
+trying. A week is
 excluded only when at least 4 of its 7 days were paused, so a break that clips a
 week does not erase it. The pause rule lives in `updateHabit`, so no caller can
 archive a habit without recording it.
