@@ -94,7 +94,10 @@ describe("paused weeks are not misses", () => {
   });
 
   it("bridges a pause in the best run too", () => {
-    const done = [...kept(S[0]!), ...kept(S[1]!), ...kept(S[5]!)];
-    expect(weeklyStreak(done, 3, "2025-06-10", undefined, 0, paused)).toEqual({ current: 3, best: 3 });
+    // Kept three weeks, paused two, kept one, then a real miss: the best run
+    // spans the pause (4), while the current run is broken by the miss.
+    const done = [...kept(S[0]!), ...kept(S[1]!), ...kept(S[2]!), ...kept(S[5]!)];
+    expect(weeklyStreak(done, 3, "2025-06-24", undefined, 0, paused)).toEqual({ current: 0, best: 4 });
+    expect(weeklyStreak(done, 3, "2025-06-24")).toEqual({ current: 0, best: 3 });
   });
 });
