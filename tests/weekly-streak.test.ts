@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { addDays } from "../src/lib/date";
 import { weeklyStreak } from "../src/lib/streaks";
 
 /**
@@ -63,5 +64,40 @@ describe("weeklyStreak", () => {
   it("works across month and year boundaries via calendar maths", () => {
     const done = [...daysInWeek("2025-12-28", 3), ...daysInWeek("2026-01-04", 3), ...daysInWeek("2026-01-11", 3)];
     expect(weeklyStreak(done, 3, "2026-01-13")).toEqual({ current: 3, best: 3 });
+  });
+});
+
+describe("paused weeks are not misses", () => {
+  // Six Sundays: three kept, two paused (archived), then kept again.
+  const S = ["2025-05-04", "2025-05-11", "2025-05-18", "2025-05-25", "2025-06-01", "2025-06-08"];
+  const kept = (weekStart: string) => daysInWeek(weekStart, 3);
+  const paused = [{ startDay: S[3]!, endDay: addDays(S[4]!, 6) }];
+
+  it("keeps the run alive across an intentional pause", () => {
+    const done = [...kept(S[0]!), ...kept(S[1]!), ...kept(S[2]!), ...kept(S[5]!)];
+    // Without pause-awareness the two paused weeks read as misses and reset
+    // the run to 1; excluded, the four observed weeks are one run of four.
+    expect(weeklyStreak(done, 3, "2025-06-10", undefined, 0, paused)).toEqual({ current: 4, best: 4 });
+    expect(weeklyStreak(done, 3, "2025-06-10")).toEqual({ current: 1, best: 3 });
+  });
+
+  it("keeps the run while the habit is currently paused", () => {
+    const done = [...kept(S[0]!), ...kept(S[1]!), ...kept(S[2]!)];
+    const openPause = [{ startDay: S[3]!, endDay: null }];
+    expect(weeklyStreak(done, 3, "2025-06-10", undefined, 0, openPause)).toEqual({ current: 3, best: 3 });
+  });
+
+  it("does not let a paused current week hide a real miss before it", () => {
+    const done = [...kept(S[0]!), ...kept(S[1]!), ...daysInWeek(S[2]!, 1)];
+    const openPause = [{ startDay: S[3]!, endDay: null }];
+    expect(weeklyStreak(done, 3, "2025-06-10", undefined, 0, openPause)).toEqual({ current: 0, best: 2 });
+  });
+
+  it("bridges a pause in the best run too", () => {
+    // Kept three weeks, paused two, kept one, then a real miss: the best run
+    // spans the pause (4), while the current run is broken by the miss.
+    const done = [...kept(S[0]!), ...kept(S[1]!), ...kept(S[2]!), ...kept(S[5]!)];
+    expect(weeklyStreak(done, 3, "2025-06-24", undefined, 0, paused)).toEqual({ current: 0, best: 4 });
+    expect(weeklyStreak(done, 3, "2025-06-24")).toEqual({ current: 0, best: 3 });
   });
 });

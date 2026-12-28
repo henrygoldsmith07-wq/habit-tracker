@@ -15,6 +15,7 @@
  */
 
 import { addDays, startOfWeek, type WeekStart } from "./date";
+import { isPausedWeek, normalisePauses, type PauseList } from "./pauses";
 import { scheduleOf, targetForWeek, type TargetSchedule } from "./targets";
 
 function sortedSet(days: readonly string[]): Set<string> {
@@ -98,6 +99,11 @@ export function weekCounts(
  *
  * `createdDay` bounds the walk backwards so an account never accrues streak
  * weeks from before the habit existed.
+ *
+ * Weeks inside an intentional pause are excluded, not counted as misses: they
+ * neither extend nor break a run, exactly as the resilience ledger treats
+ * them. Archiving a habit for a holiday and restoring it must not reset the
+ * weekly record.
  */
 export function weeklyStreak(
   completedDays: readonly string[],
@@ -105,6 +111,7 @@ export function weeklyStreak(
   today: string,
   createdDay?: string,
   weekStart: WeekStart = 0,
+  pauses: PauseList = [],
 ): { current: number; best: number } {
   const schedule = scheduleOf(target, createdDay ?? "0000-01-01");
   const perWeek = new Map<string, number>();
@@ -118,24 +125,40 @@ export function weeklyStreak(
   const earliestWeek = startOfWeek([...perWeek.keys()].sort()[0]!, weekStart);
   // Never walk back before the habit existed.
   const from = createdDay ? maxDay(earliestWeek, startOfWeek(createdDay, weekStart)) : earliestWeek;
+  const pauseList = normalisePauses(pauses);
 
-  const met: boolean[] = [];
+  // `null` marks a week the habit was deliberately paused: excluded from the
+  // ledger rather than counted as a miss, so it neither extends nor breaks a run.
+  const marks: (boolean | null)[] = [];
   for (let ws = from; ws <= currentWeek; ws = addDays(ws, 7)) {
+    if (isPausedWeek(pauseList, ws, addDays(ws, 6))) {
+      marks.push(null);
+      continue;
+    }
     const bar = targetForWeek(schedule, ws);
-    met.push((perWeek.get(ws) ?? 0) >= bar);
+    marks.push((perWeek.get(ws) ?? 0) >= bar);
   }
 
   let best = 0;
   let run = 0;
-  for (const m of met) {
-    run = m ? run + 1 : 0;
+  for (const mark of marks) {
+    if (mark === null) continue;
+    run = mark ? run + 1 : 0;
     if (run > best) best = run;
   }
 
-  let i = met.length - 1;
-  if (i >= 0 && !met[i]) i -= 1; // current week still in progress — grace
+  let i = marks.length - 1;
+  // Current week still in progress — grace. A paused current week is skipped
+  // by the loop below instead, so it never hides a miss in the last observed week.
+  if (i >= 0 && marks[i] === false) i -= 1;
   let current = 0;
-  while (i >= 0 && met[i]) {
+  while (i >= 0) {
+    const mark = marks[i];
+    if (mark === null) {
+      i -= 1;
+      continue;
+    }
+    if (!mark) break;
     current += 1;
     i -= 1;
   }

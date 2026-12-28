@@ -134,7 +134,7 @@ export function deriveViews(input: DeriveInput): HabitView[] {
     // week the count and the history table are scored against.
     const targetPerWeek = targetOn(targetSchedule, startOfWeek(today, weekStart));
     const weekCount = weekCounts(done, today, 1, weekStart)[0]?.count ?? 0;
-    const wk = weeklyStreak(done, targetSchedule, today, createdDay, weekStart);
+    const wk = weeklyStreak(done, targetSchedule, today, createdDay, weekStart, pauses);
     // A week the habit did not exist for is not an empty week - it is not the
     // person's record at all. Left in, a habit created on a Wednesday would open
     // its history showing seven missed weeks it never had, which is exactly the
