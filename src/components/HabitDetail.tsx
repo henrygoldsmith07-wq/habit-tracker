@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import type { CheckinMeta, HabitView } from "@/lib/data";
 import type { DbCheckin } from "@/lib/types";
 import { HabitTimeline } from "./HabitTimeline";
+import { YearDots } from "./YearDots";
 import { CheckinNoteEditor } from "./CheckinNoteEditor";
 import { amountTrendSentence, formatAmount } from "@/lib/amounts";
 import { addDays, loggableDaysOfWeek, monthDayLabel, weekdayOf, WEEKDAY_NAMES, type WeekStart } from "@/lib/date";
@@ -73,7 +74,12 @@ export function HabitDetail({
 
       {open ? (
         <div id={panelId} className="mt-3 space-y-4 rounded-lg border border-line bg-bg p-4">
-          {/* The arc first: the honest long-term shape, before any single number. */}
+          {/* A year in dots first: the long shape at a glance, before any
+              single number. */}
+          <section aria-label="Year in dots">
+            <YearDots view={view} today={today} weekStart={weekStart} />
+          </section>
+          {/* The arc: the honest long-term shape, before any single number. */}
           <section aria-label="Daily check-in arc">
             <HabitTimeline view={view} today={today} weekStart={weekStart} />
           </section>

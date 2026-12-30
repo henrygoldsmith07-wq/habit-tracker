@@ -67,25 +67,56 @@ export function Onboarding({ onDismiss }: { onDismiss: () => void }) {
   return (
     <section
       aria-labelledby="onboarding-title"
-      className="mb-6 rounded-xl border border-line bg-surface p-5"
+      className="card-soft mb-6 p-5"
     >
       <h2 id="onboarding-title" className="text-base font-semibold">
         Habit counts weeks, not days
       </h2>
-      <ul className="mt-3 space-y-2 text-sm text-ink2">
+      {/* The onboarding playbook (Bevel): ask what is actually in the way first,
+          and answer each choice with the one feature that exists for it —
+          before asking for a habit. No new step, no extra button: the native
+          radio group does the switching. */}
+      <p className="mt-1 text-sm text-ink2">What usually gets in the way?</p>
+      <ul className="mt-3 space-y-2">
         <li>
-          <strong className="font-medium text-ink">A missed day is not a failure.</strong> Set a
-          weekly target — three times a week is three times a week, whenever they fall.
+          <label className="block cursor-pointer rounded-lg border border-line bg-bg p-3 has-[:checked]:border-ink3">
+            <input type="radio" name="habit-blocker" defaultChecked className="peer sr-only" />
+            <span className="text-sm font-medium text-ink">I miss a day and stop</span>
+            <span className="mt-1 hidden text-sm text-ink2 peer-checked:block">
+              A missed day is not a failure. Set a weekly target — three times a week is three
+              times a week, whenever they fall.
+            </span>
+          </label>
         </li>
         <li>
-          <strong className="font-medium text-ink">Your goal adapts.</strong> If life gets busy,
-          Habit suggests a smaller weekly floor and says so. It never lowers your goal behind your
-          back, and past weeks keep the target they were actually kept against.
+          <label className="block cursor-pointer rounded-lg border border-line bg-bg p-3 has-[:checked]:border-ink3">
+            <input type="radio" name="habit-blocker" className="peer sr-only" />
+            <span className="text-sm font-medium text-ink">Some weeks are messy</span>
+            <span className="mt-1 hidden text-sm text-ink2 peer-checked:block">
+              Your goal adapts. If life gets busy, Habit suggests a smaller weekly floor and says
+              so — it never lowers your goal behind your back, and past weeks keep the target
+              they were actually kept against.
+            </span>
+          </label>
         </li>
         <li>
-          <strong className="font-medium text-ink">Coming back counts.</strong> An empty week is
-          information, not a verdict. Setting a habit aside is a pause — those weeks are left out
-          of your record on purpose.
+          <label className="block cursor-pointer rounded-lg border border-line bg-bg p-3 has-[:checked]:border-ink3">
+            <input type="radio" name="habit-blocker" className="peer sr-only" />
+            <span className="text-sm font-medium text-ink">I lose the thread after a gap</span>
+            <span className="mt-1 hidden text-sm text-ink2 peer-checked:block">
+              Coming back counts. An empty week is information, not a verdict. Setting a habit
+              aside is a pause — those weeks are left out of your record on purpose.
+            </span>
+          </label>
+        </li>
+        <li>
+          <label className="block cursor-pointer rounded-lg border border-line bg-bg p-3 has-[:checked]:border-ink3">
+            <input type="radio" name="habit-blocker" className="peer sr-only" />
+            <span className="text-sm font-medium text-ink">Nothing yet — I am just starting</span>
+            <span className="mt-1 hidden text-sm text-ink2 peer-checked:block">
+              One habit is enough to start — add up to five in total.
+            </span>
+          </label>
         </li>
       </ul>
       <p className="mt-4 text-sm text-ink3">
