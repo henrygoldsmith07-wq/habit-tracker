@@ -84,11 +84,12 @@ export function HabitTimeline({ view, today, weekStart }: HabitTimelineProps) {
 
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-2">
+      <div>
         <h4 className="text-xs font-medium uppercase tracking-wide text-ink3">Last {TIMELINE_WEEKS} weeks</h4>
-        <span className="text-xs text-ink3">
-          {doneDays} of {activeDays} active days
-        </span>
+        <p className="mt-1 flex items-baseline gap-1.5">
+          <span className="text-3xl font-semibold leading-none tabular-nums text-ink">{doneDays}</span>
+          <span className="text-sm text-ink3">of {activeDays} active days</span>
+        </p>
       </div>
 
       <div
