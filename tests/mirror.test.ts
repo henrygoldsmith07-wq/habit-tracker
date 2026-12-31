@@ -16,16 +16,29 @@ import { CATEGORY_LABELS_KEY, CATEGORY_OPT_IN_KEY } from "../src/lib/categorySto
 import { REVIEW_SEEN_KEY } from "../src/lib/weekReview";
 import { EARLY_WEEKS_SEEN_KEY, ONBOARDING_SEEN_KEY } from "../src/lib/firstRun";
 import { WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY } from "../src/lib/weeklyFocus";
+import { EVENING_NUDGE_KEY } from "../src/lib/nudge";
+import { habitReminderKey } from "../src/lib/reminder";
 import type { DbCheckin, DbHabit } from "../src/lib/types";
 
 /** In-memory stand-in for localStorage so the mirror is testable in node. */
-function fakeStorage(): { store: Map<string, string>; getItem: (k: string) => string | null; setItem: (k: string, v: string) => void; removeItem: (k: string) => void } {
+function fakeStorage(): {
+  store: Map<string, string>;
+  getItem: (k: string) => string | null;
+  setItem: (k: string, v: string) => void;
+  removeItem: (k: string) => void;
+  readonly length: number;
+  key: (i: number) => string | null;
+} {
   const store = new Map<string, string>();
   return {
     store,
     getItem: (k) => store.get(k) ?? null,
     setItem: (k, v) => void store.set(k, v),
     removeItem: (k) => void store.delete(k),
+    get length() {
+      return store.size;
+    },
+    key: (i) => [...store.keys()][i] ?? null,
   };
 }
 
@@ -176,5 +189,30 @@ describe("the local footprint", () => {
     for (const key of [WEEKLY_FOCUS_KEY, WEEKLY_FOCUS_PLAN_KEY, WEEKLY_FOCUS_WEEK_KEY, REVIEW_SEEN_KEY, ONBOARDING_SEEN_KEY, EARLY_WEEKS_SEEN_KEY]) {
       expect(storage.store.has(key)).toBe(false);
     }
+  });
+
+  it("wipes the evening nudge and per-habit reminder flags, so the next account starts silent", () => {
+    // Both are opt-ins stored on this device: the nudge under one key, the
+    // reminder under a dynamic key per habit. A second account on the same
+    // browser must not inherit either — the reminder especially, because a
+    // restored backup keeps habit ids, so the old account's flag would switch
+    // reminders on for the new account's habit without them ever opting in.
+    const storage = fakeStorage();
+    storage.store.set(EVENING_NUDGE_KEY, "1");
+    storage.store.set(habitReminderKey("h1"), "1");
+    storage.store.set(habitReminderKey("h2"), "1");
+    storage.store.set("unrelated-app-key", "keep");
+
+    clearLocalFootprint(storage);
+
+    expect(storage.store.has(EVENING_NUDGE_KEY)).toBe(false);
+    expect(storage.store.has(habitReminderKey("h1"))).toBe(false);
+    expect(storage.store.has(habitReminderKey("h2"))).toBe(false);
+    // Only this app's keys are swept; another app on the same origin is untouched.
+    expect(storage.store.get("unrelated-app-key")).toBe("keep");
+  });
+
+  it("declares the evening nudge key in LOCAL_KEYS", () => {
+    expect(LOCAL_KEYS).toContain(EVENING_NUDGE_KEY);
   });
 });
