@@ -65,7 +65,7 @@ export function WeekStartSettings({
       </select>
       {/* Announced rather than shown as an error banner: this is a preference
           the person may change again at any time. */}
-      <p aria-live="polite" className="mt-2 text-xs text-ink3">
+      <p aria-live="polite" className="mt-2 min-h-4 text-xs text-ink3">
         {error ?? (pending ? "Saving…" : "")}
       </p>
     </section>

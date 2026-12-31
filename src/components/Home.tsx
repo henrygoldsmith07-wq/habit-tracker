@@ -12,6 +12,7 @@ import { ManageList } from "@/components/ManageList";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PulseSettings } from "@/components/PulseSettings";
 import { TodayList } from "@/components/TodayList";
+import { HabitListSkeleton } from "@/components/Skeleton";
 import { WeeklyFocusGate, WeeklyFocusSettings } from "@/components/WeeklyFocus";
 import { Landing } from "@/components/Landing";
 import { Logo } from "@/components/Logo";
@@ -78,7 +79,6 @@ export function Home() {
         <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-6 py-4">
           <Logo size={28} />
           <h1 className="text-lg font-semibold tracking-tight">Habit</h1>
-          <p className="hidden text-sm text-ink3 sm:block">keep the habit alive</p>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
             <nav aria-label="Sections">
@@ -116,7 +116,7 @@ export function Home() {
             </p>
           ) : null}
         </div>
-        {data.loading ? <p className="text-ink3">Loading your habits…</p> : null}
+        {data.loading ? <HabitListSkeleton /> : null}
         {data.error ? <p role="alert" className="rounded-lg border border-line bg-dangersoft p-3 text-sm text-danger">{data.error}</p> : null}
         {data.notice ? <p role="status" className="rounded-lg border border-line bg-surface p-3 text-sm text-ink2">{data.notice}</p> : null}
         {/* First run only, and only once there is data to explain. */}

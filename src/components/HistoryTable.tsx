@@ -41,8 +41,7 @@ export function HistoryTable({
     <div className="space-y-3">
       <p className="text-sm text-ink2">
         History keeps the long-term target visible and marks the difference between meeting it, surviving with a
-        smaller effort, and having an empty week. The current week is still open — it is not counted as a result. Tap
-        any week to correct the days inside it.
+        smaller effort, and having an empty week.
       </p>
       {/* role="group": without it the aria-label is ignored by assistive tech. */}
       <div role="group" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink3" aria-label="History legend">
@@ -197,9 +196,8 @@ export function HistoryTable({
         </table>
       </div>
       <p className="text-xs text-ink3">
-        * the current week is still open. “Weeks met” counts consecutive weeks that reached the target; the current week
-        is not counted until it ends. Each week is shown against the target that applied at the time — changing a goal
-        today never repaints last month. Tap any week to correct the days inside it.
+        * current week still open. “Weeks met” is consecutive weeks that reached the target; each week is judged
+        against the target that applied then. Tap a week to correct its days.
       </p>
     </div>
   );

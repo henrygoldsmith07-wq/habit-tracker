@@ -37,11 +37,11 @@ export function CategorySettings() {
   );
 }
 
-export function CategoryBadge({ name }: { name: string }) {
+export function CategoryLabel({ name }: { name: string }) {
   // The label is a pure function of `name` plus the stored map — but the map
   // changes when a classification lands or when someone opts out, which
   // deletes every stored label. A mount-time snapshot kept showing the old
-  // cloud label after both. Reading through useStoredValue makes the badge
+  // cloud label after both. Reading through useStoredValue makes the label
   // follow the map, while keeping the local guess as the honest fallback.
   const storedLabel = useStoredValue(
     CATEGORY_LABELS_KEY,
@@ -61,8 +61,10 @@ export function CategoryBadge({ name }: { name: string }) {
     label = "other";
   }
   if (storedLabel) label = storedLabel;
+  // Plain text, not a pill: a category is a normal state on every row, and
+  // badges are reserved for exceptions (DESIGN_RULES.md rule 6).
   return (
-    <span className="rounded-full border border-line bg-bg px-2 py-0.5 text-[11px] text-ink3" title="Optional organisation label — never affects streaks or targets">
+    <span className="shrink-0 text-[11px] text-ink3" title="Optional organisation label — never affects streaks or targets">
       {label}
     </span>
   );
