@@ -8,12 +8,13 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run test:security",
+    "verify": "npm run lint && npm run typecheck && npm run misses && npm test && npm run test:security",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:security": "node --test tests/security.integration.mjs tests/vercel-ignore.test.mjs",
     "e2e": "playwright test",
-    "e2e:install": "playwright install --with-deps"
+    "e2e:install": "playwright install --with-deps",
+    "misses": "node scripts/miss-guard.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.6",
